@@ -7,7 +7,7 @@
 # PATH. Nothing needs administrator rights.
 #
 # Environment:
-#   IMECE_VERSION      a release tag, for example v0.1.0 (default: the latest)
+#   IMECE_VERSION      a release tag, for example v1.0.0 (default: the latest)
 #   IMECE_INSTALL_DIR  where the files go (default: %USERPROFILE%\.imece\bin)
 #   IMECE_REPO         owner/name on GitHub (default: c1982/imece)
 #   IMECE_BASE_URL     download from here instead of GitHub (for tests)

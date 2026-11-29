@@ -1,4 +1,4 @@
-// Command nattest is stage 0 of docs/plans/plan-v2.md: can two machines on
+// Command nattest tests the base of imece's network: can two machines on
 // different networks, knowing only a shared secret, find each other through
 // the public IPFS network and get a direct connection?
 //

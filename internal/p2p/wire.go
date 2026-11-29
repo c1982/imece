@@ -1,4 +1,4 @@
-// Package p2p is imece's network layer (docs/plans/plan-v2.md): a libp2p host
+// Package p2p is imece's network layer: a libp2p host
 // that finds members on the public IPFS network, reaches them directly, and
 // serves imece's HTTP peer API on streams only to peers that proved the
 // network's secret on a direct connection.

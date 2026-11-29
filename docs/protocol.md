@@ -1,9 +1,9 @@
 # The imece protocol, version 1
 
-> **Note.** This describes v1 (founder, invites, member certificates, TLS between fixed addresses). Branch `p2p-v2`
-> replaces membership and transport as `docs/plans/plan-v2.md` describes: a network secret, discovery on the public IPFS
+> **Note.** This describes v1 (founder, invites, member certificates, TLS between fixed addresses). Version 2
+> replaces membership and transport: a network secret, discovery on the public IPFS
 > network, `/imece/auth/1` and HTTP on libp2p streams. The task, grant, submission, receipt and blob rules below are
-> unchanged in v2; this document is rewritten for v2 in its stage 4.
+> unchanged in v2; this document is to be rewritten for v2.
 
 This document is the protocol. A node written in any language that follows it can join a network. The Go code in this
 repository is one implementation of it.
