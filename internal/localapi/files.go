@@ -1,0 +1,302 @@
+package localapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"imece/internal/blob"
+	"imece/internal/gitx"
+	"imece/internal/proto"
+	"imece/internal/queue"
+)
+
+// fileRoutes registers the endpoints that move files.
+func (s *Server) fileRoutes(mux *http.ServeMux) {
+	p := Prefix
+	mux.HandleFunc("POST "+p+"/inputs", route(s.addInput))
+	mux.HandleFunc("POST "+p+"/tasks/{id}/export", route(s.export))
+	mux.HandleFunc("POST "+p+"/tasks/{id}/fetch", route(s.fetch))
+	mux.HandleFunc("POST "+p+"/jobs/{owner}/{task}/inputs", route(s.inputs))
+}
+
+// absolute refuses a path that is not absolute: the node's working directory
+// is not the caller's, so clients send absolute paths.
+func absolute(path string) error {
+	if !filepath.IsAbs(path) {
+		return badRequest{fmt.Errorf("the path %q must be absolute", path)}
+	}
+	return nil
+}
+
+func (s *Server) post(_ context.Context, _ *http.Request, in PostRequest) (queue.Task, error) {
+	nt, err := s.compose(in)
+	if err != nil {
+		return queue.Task{}, err
+	}
+	return s.node.Queue.Post(nt)
+}
+
+func (s *Server) addInput(_ context.Context, _ *http.Request, in FileArg) (proto.BlobRef, error) {
+	if err := absolute(in.Path); err != nil {
+		return proto.BlobRef{}, err
+	}
+	return s.node.AddInput(in.Path, in.Name)
+}
+
+// compose turns the files and the repository of a request into inputs of the
+// task, and checks the names of all inputs.
+func (s *Server) compose(in PostRequest) (queue.NewTask, error) {
+	nt := in.NewTask
+	if len(in.Files) == 0 && in.Repo == nil {
+		return nt, nil
+	}
+	for _, f := range in.Files {
+		if err := absolute(f.Path); err != nil {
+			return nt, err
+		}
+		ref, err := s.node.AddInput(f.Path, f.Name)
+		if err != nil {
+			return nt, err
+		}
+		nt.Inputs = append(nt.Inputs, ref)
+	}
+	if in.Repo != nil {
+		if err := s.addRepo(&nt, *in.Repo); err != nil {
+			return nt, err
+		}
+	}
+	if err := blob.ValidNames(nt.Inputs); err != nil {
+		return nt, badRequest{err}
+	}
+	return nt, nil
+}
+
+// addRemote names the repository the worker clones and the base commit in
+// the task's text. The base is pinned to a hash here, so the worker starts
+// from the commit the owner meant.
+func addRemote(nt *queue.NewTask, repo RepoArg) error {
+	if nt.Scope == proto.ScopeFiles || len(repo.Paths) > 0 {
+		return badRequest{errors.New("a remote repository is cloned whole: use scope snapshot or full, without paths")}
+	}
+	url, base := repo.URL, ""
+	if repo.Remote && repo.Dir == "" {
+		return badRequest{errors.New("remote reads the URL of a repository: pass its dir, or pass url")}
+	}
+	if repo.Dir != "" {
+		if err := absolute(repo.Dir); err != nil {
+			return err
+		}
+		if url == "" {
+			u, err := gitx.RemoteURL(repo.Dir)
+			if err != nil {
+				return badRequest{err}
+			}
+			url = u
+		}
+		c, err := gitx.Head(repo.Dir, repo.Base)
+		if err != nil {
+			return badRequest{err}
+		}
+		if !gitx.OnRemote(repo.Dir, c) {
+			return badRequest{fmt.Errorf("commit %s is not on any remote branch, so the worker cannot fetch it: push it first, "+
+				"or send the repository itself (scope snapshot, no url)", c[:12])}
+		}
+		base = c
+	}
+	if err := gitx.CheckRemote(url); err != nil {
+		return badRequest{err}
+	}
+	if base == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		c, err := gitx.ResolveRemote(ctx, url, repo.Base)
+		if err != nil {
+			return badRequest{err}
+		}
+		base = c
+	}
+	nt.Body = withRemote(nt.Body, url, base)
+	return nil
+}
+
+// addRepo adds the repository as inputs: a bundle named RepoBundle for
+// "snapshot" and "full" (and the base line in the task's text), plain files
+// for "files".
+func (s *Server) addRepo(nt *queue.NewTask, repo RepoArg) error {
+	if repo.URL == "" && !repo.Remote {
+		if err := absolute(repo.Dir); err != nil {
+			return err
+		}
+	}
+	scope := firstNonEmpty(repo.Scope, nt.Scope, proto.ScopeSnapshot)
+	if nt.Scope != "" && nt.Scope != scope {
+		return badRequest{fmt.Errorf("the task's scope %q differs from the repository's %q", nt.Scope, scope)}
+	}
+	nt.Scope = scope
+	if repo.URL != "" || repo.Remote {
+		return addRemote(nt, repo)
+	}
+	if scope == proto.ScopeFiles {
+		return s.addTreeFiles(nt, repo)
+	}
+	tmp, err := os.MkdirTemp("", "imece-post-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	out := filepath.Join(tmp, RepoBundle)
+	base := firstNonEmpty(repo.Base, "HEAD")
+	var commit string
+	switch scope {
+	case proto.ScopeSnapshot:
+		commit, err = gitx.Snapshot(repo.Dir, base, repo.Paths, out)
+	case proto.ScopeFull:
+		if len(repo.Paths) > 0 {
+			return badRequest{errors.New("paths limit a snapshot or a files task, not a full one")}
+		}
+		if err = gitx.Full(repo.Dir, base, out); err == nil {
+			commit, err = bundleHead(out)
+		}
+	default:
+		return badRequest{fmt.Errorf("unknown scope %q", scope)}
+	}
+	if err != nil {
+		return badRequest{err}
+	}
+	ref, err := s.node.AddInput(out, RepoBundle)
+	if err != nil {
+		return err
+	}
+	for _, in := range nt.Inputs {
+		if in.Name == RepoBundle {
+			return badRequest{fmt.Errorf("an input is already named %s", RepoBundle)}
+		}
+	}
+	nt.Inputs = append(nt.Inputs, ref)
+	nt.Body = withBase(nt.Body, commit)
+	return nil
+}
+
+// addTreeFiles adds the named files and directories of a work tree as inputs,
+// under their paths relative to the repository root.
+func (s *Server) addTreeFiles(nt *queue.NewTask, repo RepoArg) error {
+	if len(repo.Paths) == 0 {
+		return badRequest{errors.New("scope files needs the paths of the files to send")}
+	}
+	root := filepath.Clean(repo.Dir)
+	for _, p := range repo.Paths {
+		start := filepath.Join(root, filepath.FromSlash(p))
+		if !inside(root, start) {
+			return badRequest{fmt.Errorf("the path %q is outside the repository", p)}
+		}
+		err := filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return err
+			case d.IsDir() && d.Name() == ".git":
+				return fs.SkipDir
+			case !d.Type().IsRegular():
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			ref, err := s.node.AddInput(path, filepath.ToSlash(rel))
+			nt.Inputs = append(nt.Inputs, ref)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func inside(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (s *Server) export(_ context.Context, r *http.Request, in DirRequest) (ExportResponse, error) {
+	if err := absolute(in.Dir); err != nil {
+		return ExportResponse{}, err
+	}
+	files, err := s.node.ExportOutputs(r.PathValue("id"), in.Dir)
+	return ExportResponse{Files: files}, err
+}
+
+// fetch brings the task's code result into the owner's repository.
+func (s *Server) fetch(ctx context.Context, r *http.Request, in FetchRequest) (FetchResponse, error) {
+	id := r.PathValue("id")
+	if err := absolute(in.Repo); err != nil {
+		return FetchResponse{}, err
+	}
+	outs, err := s.outputsOf(id)
+	if err != nil {
+		return FetchResponse{}, err
+	}
+	var sha string
+	for _, o := range outs {
+		if o.Name == ResultBundle {
+			sha = o.SHA256
+		}
+	}
+	if sha == "" {
+		return FetchResponse{}, badRequest{fmt.Errorf("the result of task %s has no %s (a files task returns plain files: use export)", id, ResultBundle)}
+	}
+	res, err := s.node.OpenOutput(id, sha)
+	if err != nil {
+		return FetchResponse{}, fmt.Errorf("%w: the result bundle is not on this node (%v)", queue.ErrState, err)
+	}
+	defer res.Close()
+	base := ""
+	if f, err := s.node.OpenInput(id, RepoBundle); err == nil {
+		defer f.Close()
+		base = f.Name()
+	} else if t, err := s.node.Queue.Get(id); err == nil {
+		if u, c := remoteOf(t.Body), baseOf(t.Body); u != "" {
+			// The result sits on the base commit: bring it from the remote if this repository lacks it.
+			if err := gitx.FetchRemoteCommit(ctx, in.Repo, u, c, id); err != nil {
+				return FetchResponse{}, badRequest{fmt.Errorf("the base commit %s is not in %s and could not be fetched from %s: %w", c[:12], in.Repo, u, err)}
+			}
+		}
+	}
+	got, err := gitx.Fetch(in.Repo, base, res.Name(), id)
+	if err != nil {
+		return FetchResponse{}, badRequest{err}
+	}
+	return FetchResponse{Ref: got.Ref, Original: got.Original, Replayed: got.Replayed, Note: got.Note}, nil
+}
+
+// outputsOf returns the outputs of the task's current submission.
+func (s *Server) outputsOf(id string) ([]proto.BlobRef, error) {
+	t, err := s.node.Queue.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if t.Submission == nil {
+		return nil, fmt.Errorf("%w: task %s has no submission", queue.ErrState, id)
+	}
+	var sub proto.Submission
+	if err := t.Submission.Open(proto.TypeSubmission, &sub); err != nil {
+		return nil, err
+	}
+	return sub.Outputs, nil
+}
