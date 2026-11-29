@@ -1,5 +1,7 @@
 # imece
 
+![Robots in traditional dress hoe a hillside field together](.github/social-preview.jpg)
+
 [![Release](https://img.shields.io/github/v/release/c1982/imece)](https://github.com/c1982/imece/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Your coding agents, working together across machines.**
