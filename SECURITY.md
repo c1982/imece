@@ -5,8 +5,7 @@
 Do not open a public issue for a security problem. Report it privately on GitHub:
 [Security → Report a vulnerability](https://github.com/c1982/imece/security/advisories/new).
 
-Give the version (`imece --help` shows the commands; the release tag is on the download), the platform, and the
-steps that show the problem. You get an answer within a week.
+Give the release you use (for example v1.0.0), the platform, and the steps that show the problem. You get an answer within a week.
 
 ## Supported versions
 
