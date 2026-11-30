@@ -380,6 +380,51 @@ func TestAFailedInitLeavesNoHalfMadeNode(t *testing.T) {
 	}
 }
 
+// A database left in a folder belongs to another node: init does not take
+// over its members and queue, and it leaves the database alone.
+func TestInitRefusesAFolderWithADatabase(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, dbFile)
+	if err := os.Mkdir(db, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mark := filepath.Join(db, "theirs")
+	if err := os.WriteFile(mark, []byte("theirs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(dir, Setup{Name: "n"}); err == nil || !strings.Contains(err.Error(), "already holds a node") {
+		t.Fatalf("init over a database: %v", err)
+	}
+	if raw, err := os.ReadFile(mark); err != nil || string(raw) != "theirs" {
+		t.Fatalf("the database that was there: %q %v", raw, err)
+	}
+	for _, f := range []string{nodeKeyFile, secretFile} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Errorf("%s was left behind", f)
+		}
+	}
+}
+
+// Only a key that is there already makes init say the folder holds a node.
+// Another error (a folder the user cannot write to) comes back as it is.
+func TestInitSaysAlreadyHoldsOnlyForAnExistingKey(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder the user cannot write to")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	_, err := Init(dir, Setup{Name: "n"})
+	if err == nil {
+		t.Fatal("init in a read-only folder worked")
+	}
+	if !errors.Is(err, os.ErrPermission) || strings.Contains(err.Error(), "already holds") {
+		t.Fatalf("init in a read-only folder: %v", err)
+	}
+}
+
 func TestAV1DirectoryIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	k, _ := identity.Generate()
