@@ -211,10 +211,11 @@ func cmdWait(ctx context.Context, e env, args []string) error {
 					list = append(list, t)
 				}
 			}
-			parent := os.Getppid()
+			parentGone, stop := watchParent(e.stderr)
+			defer stop()
 			deadline := time.Now().Add(time.Duration(timeout) * time.Second)
 			for {
-				if os.Getppid() != parent {
+				if parentGone() {
 					return nil, say("The process that started this wait has ended. No task was taken."), nil
 				}
 				left := int(time.Until(deadline).Seconds())
