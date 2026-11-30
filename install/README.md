@@ -18,7 +18,7 @@ Both scripts add a shortcut named imece that opens the page again (`~/Applicatio
 To connect an agent to the running app: `imece agent claude` (or `cursor`, `codex`). It prints the MCP address
 (`http://127.0.0.1:7810/mcp`) and the token to add; the token is in `mcp.token` in the node directory.
 
-Both scripts check the sha256, keep `imece` and the stoolap library in one directory (`~/.imece/bin`; `IMECE_INSTALL_DIR` changes it), and put `imece` on PATH. Set `IMECE_VERSION` (a tag such as `v1.0.0`) to install a version that is not the latest. The other variables are at the top of each script.
+Both scripts check the sha256, keep `imece` and the stoolap library in one directory (`~/.imece/bin`; `IMECE_INSTALL_DIR` changes it), and put `imece` on PATH. Set `IMECE_VERSION` (a tag such as `v1.1.0`) to install a version that is not the latest. The other variables are at the top of each script.
 
 To remove imece (macOS and Linux), run `sh install/uninstall.sh`: it stops the service and deletes the program and the link, and keeps your network and node key. `--purge` deletes those too (it asks first; `--yes` skips the question). The node lives in `~/.imece/default`.
 
