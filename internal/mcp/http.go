@@ -126,10 +126,14 @@ func (h *HTTP) open() (*Server, string) {
 			delete(h.sessions, k)
 		}
 	}
-	for len(h.sessions) >= maxSessions { // and then the oldest
-		oldest, at := "", now
+	// And then the oldest. The first session is the start, not now: now was
+	// read before the lock, so a lookup or an open that ran in between can
+	// have used every session after it, and a search for one before now
+	// would find none and loop here for ever with the lock held.
+	for len(h.sessions) >= maxSessions {
+		oldest, at := "", time.Time{}
 		for k, s := range h.sessions {
-			if s.used.Before(at) {
+			if oldest == "" || s.used.Before(at) {
 				oldest, at = k, s.used
 			}
 		}
