@@ -40,4 +40,8 @@ Endpoints, all under `/launcher/v1` with `Authorization: Bearer <token>`:
 | `GET /secret` | | `{secret, network}` |
 | `POST /secret/new` | | `{secret, network}`; `409` while a node runs |
 | `POST /secret/set` | `{secret}` | `{network}`; `409` while a node runs |
-| `POST /delete` | `{network}` | state; deletes this machine's node (key, secret, queue, files; `launcher.json` and `mcp.token` stay). `400` if `network` is not the node's id, `409` while a node runs or when there is none |
+| `POST /delete` | `{network}` | state; deletes this machine's node (key, secret, queue, files; `launcher.json`, `mcp.token` and `node.lock` stay). `400` if `network` is not the node's id, `409` while a node runs or when there is none |
+
+A node runs (`running`, or `elsewhere` for another process) while a program holds the lock on `node.lock` in its folder.
+The operating system drops that lock when the program ends, also when it crashes or is killed, so a `local.json` that a
+killed node left behind does not stop `POST /start`, a secret change or a delete.

@@ -25,7 +25,6 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -228,11 +227,13 @@ func (s *Server) tokenOnly(next http.Handler) http.Handler {
 // the node.
 func (s *Server) handleLocal(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	api := s.api
+	api, starting := s.api, s.cancel != nil
 	s.mu.Unlock()
 	if api == nil {
 		msg := "the node is not running; start it on the Node page"
-		if _, err := localapi.ReadInfo(filepath.Join(s.nodeDir(), localapi.FileName)); err == nil {
+		if starting {
+			msg = "the node is starting or stopping; try again in a moment"
+		} else if node.Running(s.nodeDir()) {
 			msg = "the node runs from another program (imece node), whose dashboard is not here; stop it and start the node on the Node page"
 		}
 		writeError(w, http.StatusConflict, msg)
@@ -280,7 +281,7 @@ type State struct {
 	Configured  bool         `json:"configured"`
 	Network     string       `json:"network,omitempty"`
 	Running     bool         `json:"running"`   // this launcher runs the node
-	Elsewhere   bool         `json:"elsewhere"` // another process runs it (local.json is there)
+	Elsewhere   bool         `json:"elsewhere"` // another process runs it (it holds the node's lock)
 	Dashboard   bool         `json:"dashboard"` // /dashboard works: this launcher runs the node
 	LastError   string       `json:"last_error,omitempty"`
 	DefaultName string       `json:"default_name,omitempty"`
@@ -299,9 +300,7 @@ func (s *Server) state() State {
 	st.Running = s.cancel != nil
 	st.LastError = s.lastErr
 	s.mu.Unlock()
-	if _, err := localapi.ReadInfo(filepath.Join(dir, localapi.FileName)); err == nil {
-		st.Elsewhere = !st.Running
-	}
+	st.Elsewhere = !st.Running && node.Running(dir)
 	st.Dashboard = st.Running
 	st.Worker = s.workerState()
 	return st
@@ -418,7 +417,7 @@ func (s *Server) begin() (ready, done <-chan struct{}, code int, msg string) {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "the node is already running"
 	}
-	if _, err := localapi.ReadInfo(filepath.Join(dir, localapi.FileName)); err == nil {
+	if node.Running(dir) {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "another process already runs this node; stop it first"
 	}
@@ -539,7 +538,7 @@ func (s *Server) handleSecretNew(w http.ResponseWriter, _ *http.Request) {
 		err = s.setSecret(secret)
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, changeCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"secret": secret.String(), "network": secret.NetworkID()})
@@ -565,10 +564,19 @@ func (s *Server) handleSecretSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.setSecret(secret); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, changeCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"network": secret.NetworkID()})
+}
+
+// changeCode is the status for a failed change to a node's folder: 409 when
+// the node started between busy() and the change, which then holds its lock.
+func changeCode(err error) int {
+	if errors.Is(err, node.ErrRunning) {
+		return http.StatusConflict
+	}
+	return http.StatusInternalServerError
 }
 
 // ---------- delete the node ----------
@@ -604,12 +612,12 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	// The worker goes with the node: it holds the same network's secret.
 	if s.workerState() != nil {
 		if err := node.Remove(WorkerDir(s.nodeDir()), keepOnDelete...); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(w, changeCode(err), err.Error())
 			return
 		}
 	}
 	if err := node.Remove(s.nodeDir(), keepOnDelete...); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, changeCode(err), err.Error())
 		return
 	}
 	s.mu.Lock()

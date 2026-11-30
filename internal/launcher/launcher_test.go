@@ -18,14 +18,19 @@ import (
 	"imece/internal/node"
 )
 
-// fakeRun stands in for the node: it writes a local.json like the real one
-// does, says it is ready and waits to be stopped. fail fails the node in dir;
+// fakeRun stands in for the node: it holds the node's lock and writes a
+// local.json like the real one does, says it is ready and waits to be stopped. fail fails the node in dir;
 // a node in another folder (the worker) runs.
 func fakeRun(dir string, fail error) RunFunc {
 	return func(ctx context.Context, runDir string, _ int, ready func(http.Handler)) error {
 		if fail != nil && runDir == dir {
 			return fail
 		}
+		unlock, err := node.Lock(runDir)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		path := filepath.Join(runDir, localapi.FileName)
 		if err := writeLocal(path); err != nil {
 			return err
@@ -233,9 +238,11 @@ func TestAFailingNodeIsReported(t *testing.T) {
 func TestAnotherProcessRunsTheNode(t *testing.T) {
 	f := newFixture(t, nil)
 	f.ok("POST", "/init", map[string]any{"name": "box"})
-	if err := writeLocal(filepath.Join(f.dir, localapi.FileName)); err != nil {
+	unlock, err := node.Lock(f.dir) // what a running `imece node` holds
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer unlock()
 	if st := f.ok("GET", "/state", nil); st["elsewhere"] != true || st["running"] != false {
 		t.Fatalf("state: %v", st)
 	}
@@ -244,6 +251,23 @@ func TestAnotherProcessRunsTheNode(t *testing.T) {
 	}
 	if code, _ := f.status("POST", "/secret/new", nil); code != 409 {
 		t.Fatalf("new secret under another process: %d", code)
+	}
+}
+
+// A node that crashed or was killed leaves its local.json, but not its lock:
+// the node does not run, and it can start again.
+func TestALocalJSONLeftByACrashDoesNotRun(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ok("POST", "/init", map[string]any{"name": "box"})
+	if err := writeLocal(filepath.Join(f.dir, localapi.FileName)); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.ok("GET", "/state", nil); st["elsewhere"] != false || st["running"] != false {
+		t.Fatalf("state: %v", st)
+	}
+	f.ok("POST", "/secret/new", nil)
+	if st := f.ok("POST", "/start", nil); st["running"] != true {
+		t.Fatalf("start over a stale local.json: %v", st)
 	}
 }
 

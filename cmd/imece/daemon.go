@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -113,8 +112,9 @@ func cmdSecret(_ context.Context, e env, args []string) error {
 		return err
 	}
 	if *fresh || *set {
-		if _, err := os.Stat(filepath.Join(dir, localapi.FileName)); err == nil {
-			return errors.New("stop the node (imece node) before changing its secret")
+		errRunning := errors.New("stop the node (imece node) before changing its secret")
+		if node.Running(dir) {
+			return errRunning
 		}
 		var s p2p.Secret
 		if *fresh {
@@ -125,7 +125,9 @@ func cmdSecret(_ context.Context, e env, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := node.SetSecret(dir, s); err != nil {
+		if err := node.SetSecret(dir, s); errors.Is(err, node.ErrRunning) {
+			return errRunning // it started after the check above
+		} else if err != nil {
 			return err
 		}
 		if *fresh {

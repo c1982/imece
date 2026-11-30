@@ -109,6 +109,7 @@ type Node struct {
 	Queue *queue.Queue
 
 	dir        string
+	unlock     func() // releases the folder's lock (lock.go)
 	db         *sql.DB
 	key        *identity.Key
 	secret     p2p.Secret
@@ -229,11 +230,18 @@ func Join(dir string, s Setup, secret p2p.Secret) error { return create(dir, s, 
 
 // Remove deletes the node in dir: its key, its network secret, its queue and
 // every file it holds. It needs a node there (a network secret), and the node
-// must not run. The files named in keep stay (the launcher's own).
+// must not run (ErrRunning). The files named in keep stay (the launcher's
+// own), and so does the lock file, which Remove holds while it deletes.
 func Remove(dir string, keep ...string) error {
 	if _, err := ReadSecret(dir); err != nil {
 		return fmt.Errorf("no node in %s", dir)
 	}
+	unlock, err := Lock(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	keep = append(keep, lockFile)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -252,11 +260,17 @@ func Remove(dir string, keep ...string) error {
 
 // SetSecret moves the node to another network secret (after the members
 // changed it to shut someone out). The node keeps its key, queue, jobs and
-// receipts; it forgets the members it knew. The node must not be running.
+// receipts; it forgets the members it knew. The node must not be running
+// (ErrRunning).
 func SetSecret(dir string, secret p2p.Secret) error {
 	if _, err := ReadSecret(dir); err != nil {
 		return err
 	}
+	unlock, err := Lock(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	db, err := store.Open(filepath.Join(dir, dbFile))
 	if err != nil {
 		return err
@@ -268,8 +282,9 @@ func SetSecret(dir string, secret p2p.Secret) error {
 	return writeSecret(dir, secret, true)
 }
 
-// Open opens an initialised node directory and starts its host.
-func Open(dir string, opts Options) (*Node, error) {
+// Open opens an initialised node directory and starts its host. It holds the
+// folder's lock until Close: a node that runs already gives ErrRunning.
+func Open(dir string, opts Options) (n *Node, err error) {
 	if _, err := os.Stat(filepath.Join(dir, secretFile)); errors.Is(err, os.ErrNotExist) {
 		if _, v1 := os.Stat(filepath.Join(dir, v1KeyFile)); v1 == nil || fileExists(filepath.Join(dir, dbFile)) {
 			return nil, fmt.Errorf("node: %s holds a v1 node (invites and certificates); v2 cannot open it: make a new node with imece init or imece join", dir)
@@ -279,6 +294,17 @@ func Open(dir string, opts Options) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Lock after the key, so a folder with no node gets no lock file, and
+	// before the secret, which SetSecret changes under the lock.
+	unlock, err := Lock(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			unlock()
+		}
+	}()
 	secret, err := ReadSecret(dir)
 	if err != nil {
 		return nil, err
@@ -287,8 +313,8 @@ func Open(dir string, opts Options) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{
-		dir: dir, db: db, key: key, secret: secret, now: opts.now(),
+	n = &Node{
+		dir: dir, unlock: unlock, db: db, key: key, secret: secret, now: opts.now(),
 		blobs:      blob.New(filepath.Join(dir, blobDir)),
 		local:      opts.Local,
 		directWait: opts.DirectWait,
@@ -333,7 +359,9 @@ func (n *Node) Close() error {
 	n.auth.Close()
 	err := n.net.Close()
 	n.pushes.Wait()
-	return errors.Join(err, n.db.Close())
+	err = errors.Join(err, n.db.Close())
+	n.unlock() // last: the folder is free once the database is closed
+	return err
 }
 
 // Key is the node's public key.

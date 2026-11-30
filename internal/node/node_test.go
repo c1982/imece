@@ -500,7 +500,7 @@ func TestRemoveDeletesTheNodeButKeepsWhatIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	left, _ := os.ReadDir(dir)
-	if len(left) != 1 || left[0].Name() != "keep.me" {
+	if len(left) != 2 || left[0].Name() != "keep.me" || left[1].Name() != lockFile {
 		t.Fatalf("left behind: %v", left)
 	}
 	if _, err := ReadSecret(dir); err == nil {
