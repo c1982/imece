@@ -73,9 +73,13 @@ Write-Host "Installed: $dir\imece.exe"
 # when this machine has one, and opens no browser by itself. It is a scheduled
 # task of this user, started through wscript so no console window shows. To stop
 # it: Stop-ScheduledTask -TaskName imece
+#
+# The .vbs files are UTF-16: Windows Script Host reads an ASCII file in the
+# system code page, which breaks a path with letters outside it (a user name in
+# Turkish or Chinese, say).
 $exe = Join-Path $dir 'imece.exe'
 $vbs = Join-Path $dir 'imece-service.vbs'
-Set-Content -Path $vbs -Encoding ASCII -Value @(
+Set-Content -Path $vbs -Encoding Unicode -Value @(
     'CreateObject("WScript.Shell").Run """' + $exe + '"" app --no-open --start", 0, False'
 )
 $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "//B //Nologo `"$vbs`""
@@ -89,7 +93,7 @@ Write-Host 'imece runs in the background as the scheduled task "imece".'
 # is closed. The page needs a token, so it runs imece app --attach. It goes
 # through wscript so no console window shows.
 $open = Join-Path $dir 'imece-open.vbs'
-Set-Content -Path $open -Encoding ASCII -Value @(
+Set-Content -Path $open -Encoding Unicode -Value @(
     'CreateObject("WScript.Shell").Run """' + $exe + '"" app --attach", 0, False'
 )
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'imece.lnk'
