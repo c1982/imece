@@ -84,6 +84,14 @@ func (k *Key) Save(path string) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	if err != nil {
+		// O_EXCL made this file, so it holds no other key. An empty or
+		// partial key file left behind (a full disk, say) would stop every
+		// later Save at this path.
+		if rerr := os.Remove(path); rerr != nil {
+			err = errors.Join(err, rerr)
+		}
+	}
 	return err
 }
 

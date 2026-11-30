@@ -182,12 +182,16 @@ func create(dir string, s Setup, secret p2p.Secret) (err error) {
 		if err == nil {
 			return
 		}
-		_ = os.Remove(keyPath)
+		// Report what could not be removed: with those files still there,
+		// the folder is not clean, and the next init or join can fail.
+		err = errors.Join(err, os.Remove(keyPath))
 		if !hadSecret {
-			_ = os.Remove(secretPath)
+			if rerr := os.Remove(secretPath); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				err = errors.Join(err, rerr)
+			}
 		}
 		if !hadDB {
-			_ = os.RemoveAll(dbPath)
+			err = errors.Join(err, os.RemoveAll(dbPath))
 		}
 	}()
 	if err := writeSecret(dir, secret, false); err != nil {
