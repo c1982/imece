@@ -156,7 +156,7 @@ func getJSON(db *sql.DB, key string, v any) (bool, error) {
 	return true, json.Unmarshal(raw, v)
 }
 
-func create(dir string, s Setup, secret p2p.Secret) error {
+func create(dir string, s Setup, secret p2p.Secret) (err error) {
 	if s.Name == "" {
 		return errors.New("node: a name is required")
 	}
@@ -167,13 +167,38 @@ func create(dir string, s Setup, secret p2p.Secret) error {
 	if err != nil {
 		return err
 	}
-	if err := key.Save(filepath.Join(dir, nodeKeyFile)); err != nil {
+	keyPath, secretPath, dbPath := filepath.Join(dir, nodeKeyFile), filepath.Join(dir, secretFile), filepath.Join(dir, dbFile)
+	if err := key.Save(keyPath); err != nil {
 		return fmt.Errorf("node: %s already holds a node: %w", dir, err)
 	}
+	// The folder now holds this node's key. When a later step fails (the
+	// database does not open, say), remove what this call made: with a key
+	// and a secret left behind, the folder looks like a node to the launcher,
+	// and the next init or join says it already holds one.
+	_, statErr := os.Stat(secretPath)
+	hadSecret := statErr == nil
+	_, statErr = os.Stat(dbPath)
+	hadDB := statErr == nil
+	defer func() {
+		if err == nil {
+			return
+		}
+		// Report what could not be removed: with those files still there,
+		// the folder is not clean, and the next init or join can fail.
+		err = errors.Join(err, os.Remove(keyPath))
+		if !hadSecret {
+			if rerr := os.Remove(secretPath); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				err = errors.Join(err, rerr)
+			}
+		}
+		if !hadDB {
+			err = errors.Join(err, os.RemoveAll(dbPath))
+		}
+	}()
 	if err := writeSecret(dir, secret, false); err != nil {
 		return err
 	}
-	db, err := store.Open(filepath.Join(dir, dbFile))
+	db, err := store.Open(dbPath)
 	if err != nil {
 		return err
 	}
