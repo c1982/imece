@@ -28,17 +28,19 @@ func TestOpenInAFolderWithASpace(t *testing.T) {
 	}
 }
 
-// On Windows the DSN holds the drive path as C:/dir. With a leading "/"
-// Stoolap opens /C:/dir, and Windows rejects that name (os error 123).
-func TestDSNKeepsTheDriveOnWindows(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("a Windows path")
+// The DSN holds the absolute path as written after "file://": /dir on macOS
+// and Linux, C:/dir on Windows. With a leading "/" Stoolap would open /C:/dir,
+// and Windows rejects that name (os error 123).
+func TestDSNHoldsTheAbsolutePath(t *testing.T) {
+	path, want := "/data/node.db", "file:///data/node.db?sync_mode=full"
+	if runtime.GOOS == "windows" {
+		path, want = `C:\data\node.db`, "file://C:/data/node.db?sync_mode=full"
 	}
-	got, err := dsn(`C:\data\node.db`)
+	got, err := dsn(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "file://C:/data/node.db?sync_mode=full"; got != want {
+	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

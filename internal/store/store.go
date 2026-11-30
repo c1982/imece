@@ -124,9 +124,10 @@ func dsn(path string) (string, error) {
 		return "", err
 	}
 	p := filepath.ToSlash(abs)
-	// On Windows the path stays C:/dir: Stoolap takes everything after
-	// "file://" as the path, so a leading "/" would make it /C:/dir, which
-	// Windows rejects (os error 123).
+	// Stoolap takes everything after "file://" as the path. So a Windows path
+	// stays C:/dir: with a leading "/" it would be /C:/dir, which Windows
+	// rejects (os error 123).
+	//
 	// Stoolap takes the path as written: it does not undo %-escapes, so an
 	// escaped "Application Support" would put the database in a folder named
 	// "Application%20Support". A "?" or "#" would end the path early.
