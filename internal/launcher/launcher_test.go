@@ -233,9 +233,7 @@ func TestAFailingNodeIsReported(t *testing.T) {
 func TestAnotherProcessRunsTheNode(t *testing.T) {
 	f := newFixture(t, nil)
 	f.ok("POST", "/init", map[string]any{"name": "box"})
-	if err := writeLocal(filepath.Join(f.dir, localapi.FileName)); err != nil {
-		t.Fatal(err)
-	}
+	writeLiveLocal(t, filepath.Join(f.dir, localapi.FileName))
 	if st := f.ok("GET", "/state", nil); st["elsewhere"] != true || st["running"] != false {
 		t.Fatalf("state: %v", st)
 	}
@@ -245,6 +243,23 @@ func TestAnotherProcessRunsTheNode(t *testing.T) {
 	if code, _ := f.status("POST", "/secret/new", nil); code != 409 {
 		t.Fatalf("new secret under another process: %d", code)
 	}
+}
+
+// A node that crashed or was killed leaves its local.json. Nothing answers
+// there, so the node is not running elsewhere, and it starts.
+func TestALocalJSONLeftByADeadNodeDoesNotBlockTheStart(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ok("POST", "/init", map[string]any{"name": "box"})
+	if err := writeLocal(filepath.Join(f.dir, localapi.FileName)); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.ok("GET", "/state", nil); st["elsewhere"] != false {
+		t.Fatalf("state: %v", st)
+	}
+	if st := f.ok("POST", "/start", nil); st["running"] != true {
+		t.Fatalf("after start: %v", st)
+	}
+	f.ok("POST", "/stop", nil)
 }
 
 func TestThePageIsServedWithoutAToken(t *testing.T) {

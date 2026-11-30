@@ -45,9 +45,7 @@ func (s *Server) workerState() *WorkerState {
 	ws.Running = s.wCancel != nil
 	ws.LastError = s.wErr
 	s.mu.Unlock()
-	if _, err := localapi.ReadInfo(filepath.Join(dir, localapi.FileName)); err == nil {
-		ws.Elsewhere = !ws.Running
-	}
+	ws.Elsewhere = !ws.Running && localapi.Live(filepath.Join(dir, localapi.FileName))
 	bin, err := os.Executable()
 	if err != nil {
 		bin = "imece"
@@ -68,7 +66,7 @@ func (s *Server) beginWorker() (ready, done <-chan struct{}, code int, msg strin
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "the worker is already running"
 	}
-	if _, err := localapi.ReadInfo(filepath.Join(dir, localapi.FileName)); err == nil {
+	if localapi.Live(filepath.Join(dir, localapi.FileName)) {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "another process already runs the worker; stop it first"
 	}

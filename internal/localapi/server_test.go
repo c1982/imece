@@ -35,6 +35,35 @@ func rawGet(t *testing.T, info localapi.Info, path, token, host string) int {
 	return resp.StatusCode
 }
 
+// Live is true for a running node's local.json, and false when there is none
+// or when nothing answers at it (a node that crashed or was killed).
+func TestLive(t *testing.T) {
+	nw := testnet.New(t)
+	if !localapi.Live(filepath.Join(nw.Founder.Dir, localapi.FileName)) {
+		t.Fatal("a running node is not live")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, localapi.FileName)
+	if localapi.Live(path) {
+		t.Fatal("no local.json is live")
+	}
+	if err := os.WriteFile(path, []byte(`{"addr":"127.0.0.1:1","token":"t"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if localapi.Live(path) {
+		t.Fatal("a dead node's local.json is live")
+	}
+	info, _ := localapi.ReadInfo(filepath.Join(nw.Founder.Dir, localapi.FileName))
+	info.Token += "x" // another node now on the old port: it does not take this token
+	raw := `{"addr":"` + info.Addr + `","token":"` + info.Token + `"}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if localapi.Live(path) {
+		t.Fatal("a local.json with an old token is live")
+	}
+}
+
 func TestAuthAndHostGuard(t *testing.T) {
 	nw := testnet.New(t)
 	info, err := localapi.ReadInfo(filepath.Join(nw.Founder.Dir, localapi.FileName))

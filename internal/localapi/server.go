@@ -155,6 +155,28 @@ func ReadInfo(path string) (Info, error) {
 	return info, nil
 }
 
+// Live tells whether a node answers at the local.json in path. A node that
+// stops in the normal way removes its local.json, but a node that crashes or
+// is killed (Task Manager, kill -9, a power cut) leaves it. Such a file does
+// not answer, so it does not count as a running node.
+func Live(path string) bool {
+	info, err := ReadInfo(path)
+	if err != nil || info.Addr == "" || info.Token == "" {
+		return false
+	}
+	req, err := http.NewRequest(http.MethodGet, "http://"+info.Addr+Prefix+"/status", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+info.Token)
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
 // hostGuard refuses a request whose Host is not this server's address (a page
 // that rebinds its DNS name to 127.0.0.1) and sets the security headers on
 // every answer.

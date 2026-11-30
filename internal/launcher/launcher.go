@@ -232,7 +232,7 @@ func (s *Server) handleLocal(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if api == nil {
 		msg := "the node is not running; start it on the Node page"
-		if _, err := localapi.ReadInfo(filepath.Join(s.nodeDir(), localapi.FileName)); err == nil {
+		if localapi.Live(filepath.Join(s.nodeDir(), localapi.FileName)) {
 			msg = "the node runs from another program (imece node), whose dashboard is not here; stop it and start the node on the Node page"
 		}
 		writeError(w, http.StatusConflict, msg)
@@ -280,7 +280,7 @@ type State struct {
 	Configured  bool         `json:"configured"`
 	Network     string       `json:"network,omitempty"`
 	Running     bool         `json:"running"`   // this launcher runs the node
-	Elsewhere   bool         `json:"elsewhere"` // another process runs it (local.json is there)
+	Elsewhere   bool         `json:"elsewhere"` // another process runs it (its local.json answers)
 	Dashboard   bool         `json:"dashboard"` // /dashboard works: this launcher runs the node
 	LastError   string       `json:"last_error,omitempty"`
 	DefaultName string       `json:"default_name,omitempty"`
@@ -299,9 +299,7 @@ func (s *Server) state() State {
 	st.Running = s.cancel != nil
 	st.LastError = s.lastErr
 	s.mu.Unlock()
-	if _, err := localapi.ReadInfo(filepath.Join(dir, localapi.FileName)); err == nil {
-		st.Elsewhere = !st.Running
-	}
+	st.Elsewhere = !st.Running && localapi.Live(filepath.Join(dir, localapi.FileName))
 	st.Dashboard = st.Running
 	st.Worker = s.workerState()
 	return st
@@ -418,7 +416,9 @@ func (s *Server) begin() (ready, done <-chan struct{}, code int, msg string) {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "the node is already running"
 	}
-	if _, err := localapi.ReadInfo(filepath.Join(dir, localapi.FileName)); err == nil {
+	// A local.json that does not answer is left by a node that died; the new
+	// node writes its own over it.
+	if localapi.Live(filepath.Join(dir, localapi.FileName)) {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "another process already runs this node; stop it first"
 	}

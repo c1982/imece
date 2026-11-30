@@ -113,7 +113,7 @@ func cmdSecret(_ context.Context, e env, args []string) error {
 		return err
 	}
 	if *fresh || *set {
-		if _, err := os.Stat(filepath.Join(dir, localapi.FileName)); err == nil {
+		if localapi.Live(filepath.Join(dir, localapi.FileName)) {
 			return errors.New("stop the node (imece node) before changing its secret")
 		}
 		var s p2p.Secret
