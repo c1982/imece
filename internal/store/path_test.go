@@ -31,22 +31,39 @@ func TestOpenInAFolderWithASpace(t *testing.T) {
 // The DSN holds the absolute path as written after "file://": /dir on macOS
 // and Linux, C:/dir or //server/share/dir on Windows. With a leading "/"
 // Stoolap would open /C:/dir, and Windows rejects that name (os error 123).
+// slashPathDSN does not look at the OS, so these cases run on every OS.
 func TestDSNHoldsTheAbsolutePath(t *testing.T) {
-	cases := map[string]string{"/data/node.db": "file:///data/node.db?sync_mode=full"}
-	if runtime.GOOS == "windows" {
-		cases = map[string]string{
-			`C:\data\node.db`:        "file://C:/data/node.db?sync_mode=full",
-			`\\server\share\node.db`: "file:////server/share/node.db?sync_mode=full",
-		}
+	cases := map[string]string{
+		"/data/node.db":          "file:///data/node.db?sync_mode=full",
+		"C:/data/node.db":        "file://C:/data/node.db?sync_mode=full",
+		"//server/share/node.db": "file:////server/share/node.db?sync_mode=full",
 	}
 	for path, want := range cases {
-		got, err := dsn(path)
+		got, err := slashPathDSN(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got != want {
 			t.Errorf("%s: got %q, want %q", path, got, want)
 		}
+	}
+}
+
+// dsn makes the path absolute and gives it "/" separators before
+// slashPathDSN sees it.
+func TestDSNOfThisOS(t *testing.T) {
+	path := `/data/node.db`
+	want := "file:///data/node.db?sync_mode=full"
+	if runtime.GOOS == "windows" {
+		path = `C:\data\node.db`
+		want = "file://C:/data/node.db?sync_mode=full"
+	}
+	got, err := dsn(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("%s: got %q, want %q", path, got, want)
 	}
 }
 
