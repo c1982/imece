@@ -29,6 +29,9 @@ The repository must be public, or the downloads fail without a login.
 `Formula/imece.rb` in this repository is a Homebrew formula for macOS on Apple Silicon. This repository is its tap:
 
     brew tap c1982/imece https://github.com/c1982/imece
+    brew trust --formula c1982/imece/imece
     brew install imece
+
+Homebrew refuses to load a formula from a third-party tap until you trust it ("Refusing to load formula ... from untrusted tap"). `brew trust --formula` trusts only the imece formula, not the whole tap.
 
 For each release, change `url` and `sha256` in the formula to the new `imece-darwin-arm64.tar.gz` and the hash in its `.sha256` file.

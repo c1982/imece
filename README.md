@@ -60,6 +60,7 @@ Or with Homebrew (macOS, Apple Silicon):
 
 ```sh
 brew tap c1982/imece https://github.com/c1982/imece
+brew trust --formula c1982/imece/imece   # Homebrew loads no formula from a third-party tap until you trust it
 brew install imece
 brew services start imece   # run it in the background from login on
 ```
