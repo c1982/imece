@@ -29,6 +29,7 @@ const (
 // (the stateless era) shares one Server.
 type HTTP struct {
 	newServer func() *Server
+	now       func() time.Time // the clock; a test sets it
 
 	mu       sync.Mutex
 	sessions map[string]*httpSession
@@ -42,7 +43,7 @@ type httpSession struct {
 
 // NewHTTP makes the handler; newServer makes the Server of a session.
 func NewHTTP(newServer func() *Server) *HTTP {
-	return &HTTP{newServer: newServer, sessions: map[string]*httpSession{}}
+	return &HTTP{newServer: newServer, now: time.Now, sessions: map[string]*httpSession{}}
 }
 
 func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -118,18 +119,24 @@ func (h *HTTP) open() (*Server, string) {
 	_, _ = rand.Read(raw[:])
 	id := hex.EncodeToString(raw[:])
 	srv := h.newServer()
-	now := time.Now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// Read the clock under the lock: a lookup that ran while this open
+	// waited would otherwise be newer than the new session.
+	now := h.now()
 	for k, s := range h.sessions { // forget the idle ones
 		if now.Sub(s.used) > sessionIdle {
 			delete(h.sessions, k)
 		}
 	}
-	for len(h.sessions) >= maxSessions { // and then the oldest
-		oldest, at := "", now
+	// And then the oldest. The search starts from the first session, not
+	// from now: on a coarse clock every session can have been used at now,
+	// and a search for one before now would find none and loop for ever
+	// with the lock held.
+	for len(h.sessions) >= maxSessions {
+		oldest, at := "", time.Time{}
 		for k, s := range h.sessions {
-			if s.used.Before(at) {
+			if oldest == "" || s.used.Before(at) {
 				oldest, at = k, s.used
 			}
 		}
@@ -149,7 +156,7 @@ func (h *HTTP) lookup(id string) *Server {
 	if s == nil {
 		return nil
 	}
-	s.used = time.Now()
+	s.used = h.now()
 	return s.srv
 }
 
