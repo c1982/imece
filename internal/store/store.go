@@ -123,15 +123,23 @@ func dsn(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p := filepath.ToSlash(abs)
-	if !strings.HasPrefix(p, "/") { // C:/dir on Windows
-		p = "/" + p
-	}
-	// Stoolap takes the path as written: it does not undo %-escapes, so an
-	// escaped "Application Support" would put the database in a folder named
-	// "Application%20Support". A "?" or "#" would end the path early.
+	return slashPathDSN(filepath.ToSlash(abs))
+}
+
+// slashPathDSN makes the DSN from an absolute path with "/" separators. It
+// does not look at the OS, so every OS can test the Windows rules.
+//
+// Stoolap takes the text after "file://", up to the first "?", as the path.
+// So a Windows path stays C:/dir: with a leading "/" it would be /C:/dir,
+// which Windows rejects (os error 123). A UNC path is already
+// //server/share/dir.
+//
+// Stoolap takes the path as written: it does not undo %-escapes, so an
+// escaped "Application Support" would put the database in a folder named
+// "Application%20Support". A "?" or "#" would end the path early.
+func slashPathDSN(p string) (string, error) {
 	if strings.ContainsAny(p, "?#") {
-		return "", fmt.Errorf("store: the path %q has a ? or #, which a database path cannot have", abs)
+		return "", fmt.Errorf("store: the path %q has a ? or #, which a database path cannot have", filepath.FromSlash(p))
 	}
 	return "file://" + p + "?sync_mode=full", nil
 }
