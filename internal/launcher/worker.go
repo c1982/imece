@@ -56,6 +56,8 @@ func (s *Server) workerState() *WorkerState {
 
 // beginWorker starts the worker in this process, as begin does the node.
 func (s *Server) beginWorker() (ready, done <-chan struct{}, code int, msg string) {
+	probed := WorkerDir(s.nodeDir()) // asked before the lock, as in begin
+	elsewhere := localapi.Live(filepath.Join(probed, localapi.FileName))
 	s.mu.Lock()
 	dir := WorkerDir(s.dir)
 	if _, err := node.ReadSecret(dir); err != nil {
@@ -66,7 +68,11 @@ func (s *Server) beginWorker() (ready, done <-chan struct{}, code int, msg strin
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "the worker is already running"
 	}
-	if localapi.Live(filepath.Join(dir, localapi.FileName)) {
+	if dir != probed {
+		s.mu.Unlock()
+		return nil, nil, http.StatusConflict, "the node folder changed; try again"
+	}
+	if elsewhere {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "another process already runs the worker; stop it first"
 	}

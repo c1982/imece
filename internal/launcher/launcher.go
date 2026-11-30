@@ -406,6 +406,11 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 // that close when the node is ready and when it has ended; otherwise an HTTP
 // status and the reason.
 func (s *Server) begin() (ready, done <-chan struct{}, code int, msg string) {
+	// Ask before taking the lock: the answer can take a moment, and the page
+	// must not wait for it. A local.json at which no node runs is left by a
+	// node that died; the new node writes its own over it.
+	probed := s.nodeDir()
+	elsewhere := localapi.Live(filepath.Join(probed, localapi.FileName))
 	s.mu.Lock()
 	dir := s.dir
 	if _, err := node.ReadSecret(dir); err != nil {
@@ -416,9 +421,11 @@ func (s *Server) begin() (ready, done <-chan struct{}, code int, msg string) {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "the node is already running"
 	}
-	// A local.json that does not answer is left by a node that died; the new
-	// node writes its own over it.
-	if localapi.Live(filepath.Join(dir, localapi.FileName)) {
+	if dir != probed {
+		s.mu.Unlock()
+		return nil, nil, http.StatusConflict, "the node folder changed; try again"
+	}
+	if elsewhere {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "another process already runs this node; stop it first"
 	}

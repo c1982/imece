@@ -38,6 +38,29 @@ func TestAWorkerNeedsANetwork(t *testing.T) {
 	}
 }
 
+// A worker that crashed leaves its local.json too; the worker still starts.
+func TestALocalJSONLeftByADeadWorkerDoesNotBlockIt(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ok("POST", "/init", map[string]any{"name": "box"})
+	f.ok("POST", "/worker", map[string]any{})
+	f.ok("POST", "/worker/stop", nil)
+	if err := writeLocal(filepath.Join(WorkerDir(f.dir), localapi.FileName)); err != nil {
+		t.Fatal(err)
+	}
+	if w := workerOf(t, f.ok("GET", "/state", nil)); w == nil || w["elsewhere"] != false || w["running"] != false {
+		t.Fatalf("the worker: %v", w)
+	}
+	ready, _, code, msg := f.s.beginWorker()
+	if code != 0 {
+		t.Fatalf("start over a dead worker's local.json: %d %q", code, msg)
+	}
+	<-ready
+	if w := workerOf(t, f.ok("GET", "/state", nil)); w["running"] != true {
+		t.Fatalf("the worker after the start: %v", w)
+	}
+	f.ok("POST", "/worker/stop", nil)
+}
+
 func TestJoinOnAMachineWithANodeAddsAWorker(t *testing.T) {
 	f := newFixture(t, nil)
 	net := f.ok("POST", "/init", map[string]any{"name": "box"})["network"]

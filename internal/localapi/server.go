@@ -155,13 +155,30 @@ func ReadInfo(path string) (Info, error) {
 	return info, nil
 }
 
-// Live tells whether a node answers at the local.json in path. A node that
-// stops in the normal way removes its local.json, but a node that crashes or
-// is killed (Task Manager, kill -9, a power cut) leaves it. Such a file does
-// not answer, so it does not count as a running node.
+// liveClient asks a node whether it runs. It does not follow redirects: a
+// node never sends one.
+var liveClient = &http.Client{
+	Timeout:       2 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// Live tells whether a node runs at the local.json in path. A node that stops
+// in the normal way removes its local.json, but a node that crashes or is
+// killed (Task Manager, kill -9, a power cut) leaves it.
+//
+// Only clear signs make a node dead: no local.json, an address that is not
+// loopback (the node binds only 127.0.0.1), nothing that accepts the
+// connection, or a program that answers but is not this node (a redirect or a
+// 4xx, as a wrong token gives). A node that accepts the connection but is slow
+// to answer, or answers 5xx, is live: the secret must not change and the
+// folder must not be deleted under a busy node.
 func Live(path string) bool {
 	info, err := ReadInfo(path)
 	if err != nil || info.Addr == "" || info.Token == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(info.Addr)
+	if ip := net.ParseIP(host); err != nil || (host != "localhost" && (ip == nil || !ip.IsLoopback())) {
 		return false
 	}
 	req, err := http.NewRequest(http.MethodGet, "http://"+info.Addr+Prefix+"/status", nil)
@@ -169,12 +186,17 @@ func Live(path string) bool {
 		return false
 	}
 	req.Header.Set("Authorization", "Bearer "+info.Token)
-	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	resp, err := liveClient.Do(req)
 	if err != nil {
-		return false
+		var dial *net.OpError
+		if errors.As(err, &dial) && dial.Op == "dial" {
+			return false // nothing listens there
+		}
+		var ne net.Error
+		return errors.As(err, &ne) && ne.Timeout() // connected, but slow: a busy node
 	}
 	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	return resp.StatusCode < 300 || resp.StatusCode >= 500
 }
 
 // hostGuard refuses a request whose Host is not this server's address (a page

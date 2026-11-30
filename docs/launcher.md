@@ -40,4 +40,7 @@ Endpoints, all under `/launcher/v1` with `Authorization: Bearer <token>`:
 | `GET /secret` | | `{secret, network}` |
 | `POST /secret/new` | | `{secret, network}`; `409` while a node runs |
 | `POST /secret/set` | `{secret}` | `{network}`; `409` while a node runs |
+
+"Another process runs it" (`elsewhere`) means that the node at the folder's `local.json` answers. A `local.json` left by
+a node that crashed or was killed does not block the start or a new secret.
 | `POST /delete` | `{network}` | state; deletes this machine's node (key, secret, queue, files; `launcher.json` and `mcp.token` stay). `400` if `network` is not the node's id, `409` while a node runs or when there is none |

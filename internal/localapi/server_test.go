@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,6 +62,48 @@ func TestLive(t *testing.T) {
 	}
 	if localapi.Live(path) {
 		t.Fatal("a local.json with an old token is live")
+	}
+	if err := os.WriteFile(path, []byte(`{"addr":"192.0.2.1:7811","token":"t"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if localapi.Live(path) {
+		t.Fatal("a local.json with an address that is not loopback is live")
+	}
+}
+
+// Live counts a node as dead only on clear signs. What accepts the connection
+// but answers late, or answers 5xx, is a busy node: live. A redirect or a 4xx
+// comes from another program on the old port: dead.
+func TestLiveIsCarefulWithABusyNode(t *testing.T) {
+	cases := []struct {
+		name   string
+		answer http.HandlerFunc
+		live   bool
+	}{
+		{"slow", func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-time.After(3 * time.Second):
+			case <-r.Context().Done():
+			}
+		}, true},
+		{"500", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }, true},
+		{"404", http.NotFound, false},
+		{"redirect", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "http://127.0.0.1:1/", http.StatusFound)
+		}, false},
+	}
+	for _, c := range cases {
+		srv := httptest.NewServer(c.answer)
+		path := filepath.Join(t.TempDir(), localapi.FileName)
+		raw := `{"addr":"` + strings.TrimPrefix(srv.URL, "http://") + `","token":"t"}`
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := localapi.Live(path); got != c.live {
+			t.Errorf("%s: live %v, want %v", c.name, got, c.live)
+		}
+		srv.CloseClientConnections()
+		srv.Close()
 	}
 }
 
