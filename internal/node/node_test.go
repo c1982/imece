@@ -352,6 +352,34 @@ func TestANewSecretForgetsTheMembers(t *testing.T) {
 	}
 }
 
+// An init that fails after it wrote the key leaves no half-made node: the
+// folder can take a node again. Files it found there it leaves alone.
+func TestAFailedInitLeavesNoHalfMadeNode(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a#b") // the database cannot open at a path with #
+	if _, err := Init(dir, Setup{Name: "n"}); err == nil {
+		t.Fatal("init at a path with # worked")
+	}
+	for _, f := range []string{nodeKeyFile, secretFile, dbFile} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Errorf("%s was left behind", f)
+		}
+	}
+
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, secretFile), []byte("theirs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(other, Setup{Name: "n"}); err == nil {
+		t.Fatal("init over another secret worked")
+	}
+	if raw, err := os.ReadFile(filepath.Join(other, secretFile)); err != nil || string(raw) != "theirs" {
+		t.Fatalf("the secret that was there: %q %v", raw, err)
+	}
+	if _, err := os.Stat(filepath.Join(other, nodeKeyFile)); err == nil {
+		t.Error("the key of the failed init was left behind")
+	}
+}
+
 func TestAV1DirectoryIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	k, _ := identity.Generate()
