@@ -1,8 +1,8 @@
 class Imece < Formula
   desc "Coding agents working together across machines, peer to peer"
   homepage "https://github.com/c1982/imece"
-  url "https://github.com/c1982/imece/releases/download/v1.0.0/imece-darwin-arm64.tar.gz"
-  sha256 "8beee10bef1dda1734b5aef5b40b59bc6271b29e94fbf48bd30960f4de9d3526"
+  url "https://github.com/c1982/imece/releases/download/v1.1.0/imece-darwin-arm64.tar.gz"
+  sha256 "59463c8abc4b3ea1c52def2d1c877d3afbf7e8a33492137cc27c1de1452186e5"
   license "MIT"
 
   livecheck do
