@@ -8,7 +8,8 @@ Every running node serves a small HTTP API on the loopback interface. The CLI (`
 
 - At start the node binds `127.0.0.1:<port>` (default 7811, `imece node --local-port`; 0 picks a free port), makes a
   random token and writes `{ "addr": "127.0.0.1:7811", "token": "..." }` to `<node dir>/local.json` with mode 0600. The
-  file is replaced on every start and removed on a clean stop.
+  file is replaced on every start and removed on a clean stop. A node that crashed or was killed leaves it; a
+  `local.json` does not tell that the node runs (the lock on `node.lock` does: see [launcher.md](launcher.md)).
 - Every request carries `Authorization: Bearer <token>`. Without it, or with a wrong token: `401`.
 - The `Host` header must be the bound address (`127.0.0.1:<port>`) or `localhost:<port>`, else `403` (a guard against
   DNS rebinding). This check runs before the token check.

@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"imece/internal/localapi"
 	"imece/internal/node"
 )
 
@@ -45,9 +44,7 @@ func (s *Server) workerState() *WorkerState {
 	ws.Running = s.wCancel != nil
 	ws.LastError = s.wErr
 	s.mu.Unlock()
-	if _, err := localapi.ReadInfo(filepath.Join(dir, localapi.FileName)); err == nil {
-		ws.Elsewhere = !ws.Running
-	}
+	ws.Elsewhere = !ws.Running && node.Running(dir)
 	bin, err := os.Executable()
 	if err != nil {
 		bin = "imece"
@@ -68,7 +65,7 @@ func (s *Server) beginWorker() (ready, done <-chan struct{}, code int, msg strin
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "the worker is already running"
 	}
-	if _, err := localapi.ReadInfo(filepath.Join(dir, localapi.FileName)); err == nil {
+	if node.Running(dir) {
 		s.mu.Unlock()
 		return nil, nil, http.StatusConflict, "another process already runs the worker; stop it first"
 	}
@@ -198,7 +195,7 @@ func (s *Server) handleWorkerDelete(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	if err := node.Remove(ws.Dir, keepOnDelete...); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, changeCode(err), err.Error())
 		return
 	}
 	s.mu.Lock()
