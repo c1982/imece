@@ -48,6 +48,19 @@ try {
     $src = Join-Path $tmp $name
     if (-not (Test-Path "$src\imece.exe")) { Fail 'the archive has no imece.exe' }
 
+    # An update: stop the imece app that runs from this directory (the service,
+    # and the node it runs). If it stays, the new imece app started below sees
+    # it, says it is already open and exits, and the old version runs on until
+    # logoff. Other imece processes (imece node, imece mcp of an agent) stay.
+    $exePath = [IO.Path]::GetFullPath((Join-Path $dir 'imece.exe'))
+    $running = @(Get-CimInstance Win32_Process -Filter "Name = 'imece.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $exePath) -and ($_.CommandLine -match '\sapp(\s|$)') })
+    if ($running.Count -gt 0) {
+        Write-Host 'Stopping the running imece app to update it'
+        foreach ($p in $running) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+        foreach ($p in $running) { Wait-Process -Id $p.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }
+    }
+
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     foreach ($f in Get-ChildItem $src -File) {
         $dest = Join-Path $dir $f.Name
