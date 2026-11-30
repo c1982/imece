@@ -168,8 +168,18 @@ func create(dir string, s Setup, secret p2p.Secret) (err error) {
 		return err
 	}
 	keyPath, secretPath, dbPath := filepath.Join(dir, nodeKeyFile), filepath.Join(dir, secretFile), filepath.Join(dir, dbFile)
+	// A database left in the folder holds another node's members, queue and
+	// receipts. A new node does not take them over.
+	if _, err := os.Lstat(dbPath); err == nil {
+		return fmt.Errorf("node: %s already holds a node: %s is there", dir, dbFile)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if err := key.Save(keyPath); err != nil {
-		return fmt.Errorf("node: %s already holds a node: %w", dir, err)
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("node: %s already holds a node: %w", dir, err)
+		}
+		return err
 	}
 	// The folder now holds this node's key. When a later step fails (the
 	// database does not open, say), remove what this call made: with a key
@@ -177,8 +187,6 @@ func create(dir string, s Setup, secret p2p.Secret) (err error) {
 	// and the next init or join says it already holds one.
 	_, statErr := os.Stat(secretPath)
 	hadSecret := statErr == nil
-	_, statErr = os.Stat(dbPath)
-	hadDB := statErr == nil
 	defer func() {
 		if err == nil {
 			return
@@ -191,9 +199,7 @@ func create(dir string, s Setup, secret p2p.Secret) (err error) {
 				err = errors.Join(err, rerr)
 			}
 		}
-		if !hadDB {
-			err = errors.Join(err, os.RemoveAll(dbPath))
-		}
+		err = errors.Join(err, os.RemoveAll(dbPath))
 	}()
 	if err := writeSecret(dir, secret, false); err != nil {
 		return err
