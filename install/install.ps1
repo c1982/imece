@@ -49,6 +49,23 @@ try {
     if (-not (Test-Path "$src\imece.exe")) { Fail 'the archive has no imece.exe' }
 
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
+
+    # A running imece from this directory (the service of an earlier install,
+    # or a node started from it) keeps running the old program, and the
+    # scheduled task does not start a new one while it runs. Stop it so that
+    # it can shut down: taskkill without /F asks it to end, and the node then
+    # removes its local.json. One that has not ended after 10 seconds is
+    # stopped by force.
+    $installed = [IO.Path]::GetFullPath((Join-Path $dir 'imece.exe'))
+    $running = @(Get-CimInstance Win32_Process -Filter "Name='imece.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -eq $installed })
+    foreach ($p in $running) { cmd.exe /c "taskkill /PID $($p.ProcessId) >nul 2>&1" }
+    foreach ($p in $running) {
+        $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+        if ($proc -and -not $proc.WaitForExit(10000)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
+    if ($running.Count -gt 0) { Write-Host "Stopped the imece that was running from $dir." }
+
     foreach ($f in Get-ChildItem $src -File) {
         $dest = Join-Path $dir $f.Name
         # A running imece.exe cannot be overwritten, but it can be renamed.
@@ -71,11 +88,18 @@ Write-Host "Installed: $dir\imece.exe"
 
 # The service: imece app runs in the background from logon on, starts the node
 # when this machine has one, and opens no browser by itself. It is a scheduled
-# task of this user, started through wscript so no console window shows. To stop
-# it: Stop-ScheduledTask -TaskName imece
+# task of this user, started through wscript so no console window shows. The
+# task ends as soon as wscript has started imece, so Stop-ScheduledTask does not
+# stop imece. To stop it: taskkill /IM imece.exe (without /F, so that the node
+# shuts down cleanly). To keep it from starting at logon:
+# Disable-ScheduledTask -TaskName imece
+#
+# The .vbs files are UTF-16: Windows Script Host reads an ASCII file in the
+# system code page, which breaks a path with letters outside it (a user name in
+# Turkish or Chinese, say).
 $exe = Join-Path $dir 'imece.exe'
 $vbs = Join-Path $dir 'imece-service.vbs'
-Set-Content -Path $vbs -Encoding ASCII -Value @(
+Set-Content -Path $vbs -Encoding Unicode -Value @(
     'CreateObject("WScript.Shell").Run """' + $exe + '"" app --no-open --start", 0, False'
 )
 $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "//B //Nologo `"$vbs`""
@@ -89,7 +113,7 @@ Write-Host 'imece runs in the background as the scheduled task "imece".'
 # is closed. The page needs a token, so it runs imece app --attach. It goes
 # through wscript so no console window shows.
 $open = Join-Path $dir 'imece-open.vbs'
-Set-Content -Path $open -Encoding ASCII -Value @(
+Set-Content -Path $open -Encoding Unicode -Value @(
     'CreateObject("WScript.Shell").Run """' + $exe + '"" app --attach", 0, False'
 )
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'imece.lnk'
