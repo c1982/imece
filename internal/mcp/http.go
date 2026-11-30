@@ -38,7 +38,8 @@ type HTTP struct {
 
 type httpSession struct {
 	srv  *Server
-	used time.Time
+	used time.Time // when its last request started or ended
+	busy int       // its requests that have not ended
 }
 
 // NewHTTP makes the handler; newServer makes the Server of a session.
@@ -80,8 +81,9 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(m.ID) == 0 { // a notification
-		if srv := h.lookup(sid); srv != nil {
-			srv.notification(m)
+		if s := h.lookup(sid); s != nil {
+			s.srv.notification(m)
+			h.done(s)
 		}
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -89,13 +91,19 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var srv *Server
 	switch {
 	case m.Method == "initialize":
-		srv, sid = h.open()
+		var s *httpSession
+		s, sid = h.open()
+		defer h.done(s)
+		srv = s.srv
 		w.Header().Set(SessionHeader, sid)
 	case sid != "":
-		if srv = h.lookup(sid); srv == nil {
+		s := h.lookup(sid)
+		if s == nil {
 			writeRPC(w, http.StatusNotFound, response{JSONRPC: "2.0", ID: m.ID, Error: &rpcError{codeInvalidRequest, "unknown session; send initialize again", nil}})
 			return
 		}
+		defer h.done(s)
+		srv = s.srv
 	default:
 		srv = h.sharedServer()
 	}
@@ -113,8 +121,9 @@ func writeRPC(w http.ResponseWriter, status int, resp response) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// open starts a session.
-func (h *HTTP) open() (*Server, string) {
+// open starts a session with one request in it; call done when the request
+// ends.
+func (h *HTTP) open() (*httpSession, string) {
 	var raw [16]byte
 	_, _ = rand.Read(raw[:])
 	id := hex.EncodeToString(raw[:])
@@ -125,28 +134,44 @@ func (h *HTTP) open() (*Server, string) {
 	// waited would otherwise be newer than the new session.
 	now := h.now()
 	for k, s := range h.sessions { // forget the idle ones
-		if now.Sub(s.used) > sessionIdle {
+		if s.busy == 0 && now.Sub(s.used) > sessionIdle {
 			delete(h.sessions, k)
 		}
 	}
 	// And then the oldest. The search starts from the first session, not
 	// from now: on a coarse clock every session can have been used at now,
 	// and a search for one before now would find none and loop for ever
-	// with the lock held.
+	// with the lock held. A session with a request that has not ended (a
+	// long wait in imece_results or imece_next) is in use: it goes only
+	// when every session is in use.
 	for len(h.sessions) >= maxSessions {
-		oldest, at := "", time.Time{}
-		for k, s := range h.sessions {
-			if oldest == "" || s.used.Before(at) {
-				oldest, at = k, s.used
-			}
-		}
-		delete(h.sessions, oldest)
+		delete(h.sessions, h.oldest())
 	}
-	h.sessions[id] = &httpSession{srv: srv, used: now}
-	return srv, id
+	s := &httpSession{srv: srv, used: now, busy: 1}
+	h.sessions[id] = s
+	return s, id
 }
 
-func (h *HTTP) lookup(id string) *Server {
+// oldest is the session to push out: the one used first among those with no
+// request, or among all when every session has a request. Call it with h.mu
+// held and with at least one session.
+func (h *HTTP) oldest() string {
+	oldest, at, busy := "", time.Time{}, false
+	for k, s := range h.sessions {
+		b := s.busy > 0
+		switch {
+		case oldest == "", // the first one
+			busy && !b,                     // one with no request beats one with
+			busy == b && s.used.Before(at): // and else the older one
+			oldest, at, busy = k, s.used, b
+		}
+	}
+	return oldest
+}
+
+// lookup finds a session and starts a request in it; call done when the
+// request ends.
+func (h *HTTP) lookup(id string) *httpSession {
 	if id == "" {
 		return nil
 	}
@@ -157,7 +182,17 @@ func (h *HTTP) lookup(id string) *Server {
 		return nil
 	}
 	s.used = h.now()
-	return s.srv
+	s.busy++
+	return s
+}
+
+// done ends a request that open or lookup started. The session counts as
+// used when the request ends too, so a long wait does not make it look old.
+func (h *HTTP) done(s *httpSession) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s.busy--
+	s.used = h.now()
 }
 
 func (h *HTTP) sharedServer() *Server {
