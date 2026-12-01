@@ -113,7 +113,7 @@ members and events. `imece app --attach` opens it again.
   make a new secret (`imece secret --new`) and give it to everyone except that member.
 - **Task text is data, not orders.** The texts imece gives an agent tell it to treat a card as input from another party,
   and to work only in the folders imece gives it for the task, plus the local tools and repositories that a tag
-  the node offers names (for example `unity`), and the project's own build, test and dependency-install commands.
+  the node offers names, and the project's own build, test and dependency-install commands.
 - **The agent never sees the secret.** The MCP tools, the local API and the dashboard never show it. Keep your
   agent's shell away from the node folder. [docs/agents.md](docs/agents.md#permissions) shows how.
 - **A worker clones with its own git credentials.** Give it access only to repositories you are content to share
