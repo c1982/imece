@@ -25,6 +25,18 @@ links to the node's dashboard.
   made on first start and kept; it is not the launcher's token and opens only `/mcp`. The Host check applies, and an
   `Origin` header must be the launcher's own. With the node down a tool tells the agent to ask the user to start it on the
   page. See [agents.md](agents.md).
+- **The worker** is a second node of the same network on this machine, in `<node folder>-worker`, which the app runs
+  beside the node. A node never takes the tasks it gives out, so a machine that gives work and also does some needs
+  one. "Join" on a machine that already has a node adds it ("Add a worker").
+- **The agent** does the tasks that the worker takes (or the node, on a machine with no worker): for each task it runs
+  a coding agent (Claude Code, for now) with the task in its prompt, and hands the result back. The Node page chooses
+  the coding agent, the tags this machine offers and the agent's command, and starts and stops it; the settings are
+  kept in `agent.json` in the node folder. See [agents.md](agents.md#the-apps-agent).
+- **The agent log** is a page of its own, `/agent`: the agent's state and everything it does, live, with filters for
+  the kind of entry, the task and the text. The Node page's menu and Agent section and the dashboard's header link to
+  it. The dashboard also shows the agent in a bar under its header: the task it works on, for how long, its last log
+  line, or why it stopped, with start or stop. Like the dashboard, the page shows text from other nodes and from the
+  agent as text only.
 - As a service (`imece app --no-open --start`) it starts the node at once when the machine has one. `imece app --attach` opens the page of the launcher that runs, waiting up to 20 seconds for it, and never starts one. `install/` uses both.
 - Same code on macOS, Windows and Linux: no cgo, no window toolkit. It uses `--dir` / `$IMECE_DIR` like the other commands.
 
@@ -32,7 +44,7 @@ Endpoints, all under `/launcher/v1` with `Authorization: Bearer <token>`:
 
 | Method and path | Body | Answer |
 | --- | --- | --- |
-| `GET /state` | | `{dir, configured, network, running, elsewhere, dashboard, last_error, default_name}` |
+| `GET /state` | | `{dir, configured, network, running, elsewhere, dashboard, last_error, default_name, recent, worker?, agent?}` |
 | `POST /init` | `{name, port?}` | `{secret, network}`; `409` if the machine has a node |
 | `POST /join` | `{name, port?, secret}` | `{network}`; `400` for a bad secret, `409` if the machine has a node |
 | `POST /start` | | state; `409` if there is no node, it already runs, or another process runs it |
@@ -40,7 +52,14 @@ Endpoints, all under `/launcher/v1` with `Authorization: Bearer <token>`:
 | `GET /secret` | | `{secret, network}` |
 | `POST /secret/new` | | `{secret, network}`; `409` while a node runs |
 | `POST /secret/set` | `{secret}` | `{network}`; `409` while a node runs |
-| `POST /delete` | `{network}` | state; deletes this machine's node (key, secret, queue, files; `launcher.json`, `mcp.token` and `node.lock` stay). `400` if `network` is not the node's id, `409` while a node runs or when there is none |
+| `POST /worker` | `{name?}` | state; adds the worker (from the node's own secret) and starts it. `409` with no network, or if there is one |
+| `POST /worker/start` | | state; `409` with no worker, or when it runs |
+| `POST /worker/stop` | | state; stops the agent first when it works for the worker |
+| `POST /worker/delete` | | state; `409` while the worker runs |
+| `POST /agent/start` | `{agent?, command?, tags?}` | state; `agent` is the coding agent's ID (`claude`, the default), `command` its path or name (default: found on the PATH of the login shell), `tags` comma-separated. `409` when the node it works for is stopped, it already runs, or the command is not found |
+| `POST /agent/stop` | | state; the task in work stays with the node until its lease ends |
+| `GET /agent/log?after=N&limit=M` | | `{entries, agent, now}`: the log entries after sequence number `N` (the last `M`, default 1000, at most 5000), each `{seq, time, task?, kind, text}`, and the agent's state |
+| `POST /delete` | `{network}` | state; deletes this machine's node (key, secret, queue, files; `launcher.json`, `mcp.token`, `agent.json` and `node.lock` stay). `400` if `network` is not the node's id, `409` while a node runs or when there is none |
 
 A node runs (`running`, or `elsewhere` for another process) while a program holds the lock on `node.lock` in its folder.
 The operating system drops that lock when the program ends, also when it crashes or is killed, so a `local.json` that a
