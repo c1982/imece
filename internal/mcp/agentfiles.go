@@ -24,7 +24,7 @@ func (t Texts) AgentMarkLine() string { return AgentMark + "; texts " + t.TextsV
 // Dir.
 func (t Texts) TextsVersion() string {
 	h := sha256.New()
-	for _, name := range []string{"todo", "project", "claim"} {
+	for _, name := range []string{"todo", "project"} {
 		for _, arg := range []string{"ARG", ""} { // clients with and without a placeholder
 			text, _ := t.CommandText(name, arg)
 			h.Write([]byte(text))
@@ -38,15 +38,6 @@ func (t Texts) TextsVersion() string {
 // say when such a file is out of date: an old command can make an agent waste
 // many tokens, and nothing else tells the user.
 func (s *Server) SetAgentFiles(files map[string]string) { s.agentFiles = files }
-
-// staleLine is the short form of staleText for tool answers, which every
-// subagent reads again; empty if no file is out of date.
-func (s *Server) staleLine() string {
-	if s.staleText() == "" {
-		return ""
-	}
-	return "Note: the imece commands installed for an agent are out of date and can waste tokens; the imece instructions name the fix. Say it to your user in one line."
-}
 
 // staleText names the files that imece agent wrote with other texts, and how
 // to write them again; empty if there are none.

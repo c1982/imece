@@ -206,33 +206,3 @@ func TestInitAndDaemon(t *testing.T) {
 		t.Fatalf("local.json left behind: %v", err)
 	}
 }
-
-// imece wait ends when the node has taken a task, or after --timeout.
-func TestWaitTakesATaskOrTimesOut(t *testing.T) {
-	nw := testnet.New(t)
-	w := nw.Join("worker", nw.Founder)
-	od, wd := "--dir="+nw.Founder.Dir, "--dir="+w.Dir
-
-	if code, out, msg := exec(t, "wait", wd, "--timeout", "1"); code != 0 || !strings.Contains(out, "No task came in 1 seconds") {
-		t.Fatalf("wait without work: %d %q %s", code, out, msg)
-	}
-	if code, _, msg := exec(t, "wait", wd, "--timeout", "0"); code != 2 || !strings.Contains(msg, "more than 0") {
-		t.Fatalf("wait --timeout 0: %d %q", code, msg)
-	}
-	if code, _, msg := exec(t, "post", "wait for me", od, "--body", "the body"); code != 0 {
-		t.Fatalf("post: %d %s", code, msg)
-	}
-	code, out, msg := exec(t, "wait", wd, "--timeout", "20")
-	if code != 0 || !strings.Contains(out, "took task") || !strings.Contains(out, "attempt 1") || !strings.Contains(out, "wait for me") || !strings.Contains(out, "imece_next") {
-		t.Fatalf("wait with work: %d %q %s", code, out, msg)
-	}
-	if _, out, _ := exec(t, "jobs", wd); !strings.Contains(out, "running") {
-		t.Fatalf("the task stays with the node: %q", out)
-	}
-	// The hand-off of the claim loop: the subagent's imece_next (POST /next
-	// with no wait) gets the task that the wait took, at once.
-	job, err := w.Client.Next(context.Background(), nil, 0)
-	if err != nil || job == nil || job.Grant.Task.Title != "wait for me" {
-		t.Fatalf("next after the wait: %+v %v", job, err)
-	}
-}

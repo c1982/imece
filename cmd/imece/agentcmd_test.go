@@ -16,7 +16,7 @@ func TestAgentWritesTheCommands(t *testing.T) {
 
 	code, out, msg := exec(t, "agent", "claude", "--dir", node)
 	if code != 0 || !strings.Contains(out, "claude mcp add --scope user --transport http imece http://127.0.0.1:7810/mcp") || !strings.Contains(out, "claude mcp add --scope user imece --") || !strings.Contains(out, node) ||
-		!strings.Contains(out, "/imece-todo, /imece-project and /imece-claim.") || !strings.Contains(out, "start the agent in the imece app") {
+		!strings.Contains(out, "/imece-todo and /imece-project.") || !strings.Contains(out, "start the agent in the imece app") {
 		t.Fatalf("agent claude: %d %q %s", code, out, msg)
 	}
 	give, err := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-todo.md"))
@@ -28,29 +28,29 @@ func TestAgentWritesTheCommands(t *testing.T) {
 			t.Errorf("imece-todo.md lacks %q", must)
 		}
 	}
-	work, err := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-claim.md"))
-	if err != nil || !strings.Contains(string(work), "imece_next") || !strings.Contains(string(work), "$ARGUMENTS") {
-		t.Fatalf("imece-claim.md: %s %v", work, err)
+	if _, err := os.Stat(filepath.Join(home, ".claude", "commands", "imece-claim.md")); err == nil {
+		t.Fatal("imece-claim.md was written: a machine takes work with the app's agent")
 	}
 	proj, err := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-project.md"))
 	if err != nil || !strings.Contains(string(proj), "imece_post_many") || !strings.Contains(string(proj), "waves") || !strings.Contains(string(proj), "$ARGUMENTS") {
 		t.Fatalf("imece-project.md: %s %v", proj, err)
 	}
-	// imece-claim-loop and its brief gave way to the app's agent: a run
-	// removes the files an earlier version wrote (a user's own file stays:
-	// see below).
+	// imece-claim, imece-claim-loop and its brief gave way to the app's agent:
+	// a run removes the files an earlier version wrote (a user's own file
+	// stays: see below).
 	commands := filepath.Join(home, ".claude", "commands")
+	oldClaim := filepath.Join(commands, "imece-claim.md")
 	oldLoop := filepath.Join(commands, "imece-claim-loop.md")
 	oldBrief := filepath.Join(node, retiredBrief)
-	for _, p := range []string{oldLoop, oldBrief} {
+	for _, p := range []string{oldClaim, oldLoop, oldBrief} {
 		if err := os.WriteFile(p, []byte(mcp.AgentMark+" -->\nold\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if code, out, msg := exec(t, "agent", "claude", "--dir", node); code != 0 || !strings.Contains(out, "removed "+oldLoop) || !strings.Contains(out, "removed "+oldBrief) {
+	if code, out, msg := exec(t, "agent", "claude", "--dir", node); code != 0 || !strings.Contains(out, "removed "+oldClaim) || !strings.Contains(out, "removed "+oldLoop) || !strings.Contains(out, "removed "+oldBrief) {
 		t.Fatalf("a run after an old version: %d %q %s", code, out, msg)
 	}
-	for _, p := range []string{oldLoop, oldBrief} {
+	for _, p := range []string{oldClaim, oldLoop, oldBrief} {
 		if _, err := os.Stat(p); err == nil {
 			t.Errorf("%s is still there", p)
 		}
@@ -92,7 +92,7 @@ func TestAgentWritesTheCommands(t *testing.T) {
 	}
 
 	// A file of the user's own is not replaced.
-	mine := filepath.Join(home, ".claude", "commands", "imece-claim.md")
+	mine := filepath.Join(home, ".claude", "commands", "imece-todo.md")
 	if err := os.WriteFile(mine, []byte("my own"), 0o644); err != nil {
 		t.Fatal(err)
 	}

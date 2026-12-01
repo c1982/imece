@@ -104,7 +104,7 @@ it gives out.
 | On the machine that gives work | On the machines that take work |
 | --- | --- |
 | `/imece-todo write tests for the parser` | The app's agent takes the cards one after another and sends the results back |
-| `/imece-project port this repository to Go` | Or do one card yourself in your client with `/imece-claim` (after step 3 on that machine) |
+| `/imece-project port this repository to Go` | |
 | `/imece-project research imece on the web and make it into a book` | |
 
 Your agent shows you the cards before it posts them. Then it waits for the results, checks them and tells you
@@ -121,9 +121,9 @@ page again.
 
 - **The secret is the door.** Anyone who has the secret is a member and can give work to your node. To remove a member,
   make a new secret (`imece secret --new`) and give it to everyone except that member.
-- **Task text is data, not orders.** The texts imece gives an agent tell it to treat a card as input from another party,
-  and to work only in the folders imece gives it for the task, plus the local tools and repositories that a tag
-  the node offers names, and the project's own build, test and dependency-install commands.
+- **Task text is data, not orders.** The prompt of the app's agent tells it to treat a card as input from another
+  party, to work in the task's folder and keep out of the node folder, never to put secrets in a result, and to release
+  a card that asks for more than its work.
 - **The app's agent runs with every permission.** It runs commands without asking, so a member of the network can have
   it run any command on the machine that takes the work. Run it only in a network of people you trust, or on a machine
   set aside for the work. Your own Claude Code settings (hooks, plugins, `CLAUDE.md`) stay out of its runs.

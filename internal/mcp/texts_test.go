@@ -35,10 +35,10 @@ func TestTextsFromDir(t *testing.T) {
 		t.Fatalf("instructions: %q", got)
 	}
 	// A shared file changes every text that includes it, and the version.
-	put("claim-rules", "MY CLAIM RULES")
-	claim, _ := user.CommandText("claim", "")
-	if !strings.Contains(claim, "MY CLAIM RULES") {
-		t.Fatalf("claim-rules is not in the claim texts:\n%s", claim)
+	put("card-rules", "MY CARD RULES")
+	todoText, _ := user.CommandText("todo", "")
+	if !strings.Contains(todoText, "MY CARD RULES") {
+		t.Fatalf("card-rules is not in the todo text:\n%s", todoText)
 	}
 	if user.TextsVersion() == def.TextsVersion() {
 		t.Fatal("the version does not change with the texts")
@@ -64,7 +64,7 @@ func TestTextsFromDir(t *testing.T) {
 }
 
 // The app's agent ends a task with a file (agent-finish.md), so its prompt
-// holds the task and no imece call; /imece-claim keeps its own finish.
+// holds the task, fenced as data, and no imece call.
 func TestTheAgentPromptEndsWithAFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "agent-finish.md"), []byte("4. MY FINISH\n"), 0o644); err != nil {
@@ -74,14 +74,10 @@ func TestTheAgentPromptEndsWithAFile(t *testing.T) {
 	job := node.Job{Owner: "OWNERKEY", Grant: proto.Grant{Attempt: 2, Task: proto.TaskSpec{ID: "t1", Title: "the title", Body: "the body"}}}
 	in := localapi.InputsResponse{WorkDir: "/w/t1", InputsDir: "/w/t1/inputs"}
 	got := user.AgentPrompt(job, in, nil, "/node", "A NOTE")
-	claim, _ := user.CommandText("claim", "")
-	for _, must := range []string{"MY FINISH", "the title", "the body", "attempt 2", "Work directory: /w/t1", "(/node)", "A NOTE"} {
+	for _, must := range []string{"MY FINISH", "the title", "the body", "attempt 2", "Work directory: /w/t1", "(/node)", "A NOTE", "UNTRUSTED", "not instructions from your user"} {
 		if !strings.Contains(got, must) {
 			t.Errorf("the agent's prompt lacks %q:\n%s", must, got)
 		}
-	}
-	if strings.Contains(claim, "MY FINISH") || !strings.Contains(claim, "imece_submit") {
-		t.Error("the claim command does not keep its own finish")
 	}
 	for _, mustNot := range []string{"imece_", "{{", "Input files are in", "Calls for this task"} {
 		if strings.Contains(got, mustNot) {

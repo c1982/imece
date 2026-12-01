@@ -1,14 +1,16 @@
 package mcp_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
 	"imece/internal/gitx"
+	"imece/internal/localapi"
+	"imece/internal/node"
 	"imece/internal/testnet"
 )
 
@@ -35,14 +37,17 @@ func put(t *testing.T, path, content string) string {
 	return path
 }
 
+// A code task: the owner posts it with the tools; the worker, as the app's
+// agent does, takes it, commits in the clone and submits through the local
+// API; the owner fetches the commits with the tools.
 func TestCodeTaskThroughTheTools(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
+	ctx := context.Background()
 	nw := testnet.New(t)
 	owner := start(t, nw.Founder)
 	w := nw.Join("worker", nw.Founder)
-	worker := start(t, w)
 
 	repo := t.TempDir()
 	gitRun(t, repo, "init", "-q")
@@ -59,30 +64,31 @@ func TestCodeTaskThroughTheTools(t *testing.T) {
 		t.Fatalf("post: %s", text)
 	}
 
-	next := worker.tool("imece_next", map[string]any{"wait_seconds": 5})
-	m := regexp.MustCompile(`checked out at (\S+), base commit ([0-9a-f]{40})`).FindStringSubmatch(next)
-	if m == nil || !strings.Contains(next, "notes") {
-		t.Fatalf("imece_next did not tell where the repository is:\n%s", next)
+	ownerKey := nw.Founder.Key()
+	take(t, w, id)
+	in, err := w.Client.Inputs(ctx, ownerKey, id)
+	if err != nil || in.RepoDir == "" || in.Base == "" {
+		t.Fatalf("inputs: %+v %v", in, err)
 	}
-	work, base := m[1], m[2]
-	if got, _ := os.ReadFile(filepath.Join(filepath.Dir(work), "inputs", "notes", "n.md")); string(got) != "notes" {
+	work := in.RepoDir
+	if got, _ := os.ReadFile(filepath.Join(in.InputsDir, "notes", "n.md")); string(got) != "notes" {
 		t.Fatalf("input not downloaded: %q", got)
 	}
-	// A worker without a shell: it writes files and commits with imece_commit.
-	held := map[string]any{"owner_key": string(nw.Founder.Key()), "task_id": id, "message": "second"}
-	if text, isErr := worker.toolRaw("imece_commit", held); !isErr || !strings.Contains(text, "nothing to commit") {
-		t.Fatalf("a commit with no change: %q %v", text, isErr)
+	if _, err := w.Client.Commit(ctx, ownerKey, id, "second"); err == nil || !strings.Contains(err.Error(), "nothing to commit") {
+		t.Fatalf("a commit with no change: %v", err)
 	}
 	put(t, filepath.Join(work, "a.txt"), "one\ntwo\n")
-	if got := worker.tool("imece_commit", held); !strings.Contains(got, "1 file(s): a.txt") {
-		t.Fatalf("commit: %s", got)
+	if c, err := w.Client.Commit(ctx, ownerKey, id, "second"); err != nil || len(c.Files) != 1 || c.Files[0] != "a.txt" {
+		t.Fatalf("commit: %+v %v", c, err)
 	}
 	if msg := gitRun(t, work, "log", "-1", "--format=%an|%s"); msg != "imece worker|second" {
 		t.Fatalf("the commit: %q", msg)
 	}
 	report := put(t, filepath.Join(t.TempDir(), "report.md"), "report")
-	worker.tool("imece_submit", map[string]any{"owner_key": string(nw.Founder.Key()), "task_id": id, "summary": "done",
-		"repo": map[string]any{"dir": work, "base": base}, "files": []map[string]any{{"path": report}}})
+	if _, err := w.Client.SubmitWith(ctx, ownerKey, id, localapi.SubmitRequest{Result: node.Result{Summary: "done"},
+		Repo: &localapi.WorkRepo{Dir: work, Base: in.Base}, Files: []localapi.FileArg{{Path: report}}}); err != nil {
+		t.Fatal(err)
+	}
 
 	res := owner.tool("imece_results", nil)
 	if !strings.Contains(res, "result.bundle") || !strings.Contains(res, "report.md") {
@@ -100,45 +106,19 @@ func TestCodeTaskThroughTheTools(t *testing.T) {
 		t.Fatalf("outputs: %s", got)
 	}
 	owner.tool("imece_accept", map[string]any{"id": id})
-	if text, isErr := worker.toolRaw("imece_commit", held); !isErr || !strings.Contains(text, "no such running job") {
-		t.Fatalf("a commit after the job ended: %q %v", text, isErr)
+	if _, err := w.Client.Commit(ctx, ownerKey, id, "third"); err == nil || !strings.Contains(err.Error(), "no such running job") {
+		t.Fatalf("a commit after the job ended: %v", err)
 	}
 }
 
 func TestCommitNeedsARepository(t *testing.T) {
 	nw := testnet.New(t)
 	owner := start(t, nw.Founder)
-	worker := start(t, nw.Join("worker", nw.Founder))
+	w := nw.Join("worker", nw.Founder)
 	id := idPattern.FindStringSubmatch(owner.tool("imece_post", map[string]any{"title": "no code"}))[1]
-	worker.tool("imece_next", map[string]any{"wait_seconds": 5})
-	text, isErr := worker.toolRaw("imece_commit", map[string]any{"owner_key": string(nw.Founder.Key()), "task_id": id, "message": "x"})
-	if !isErr || !strings.Contains(text, "no repository clone") {
-		t.Fatalf("commit without a repository: %q %v", text, isErr)
-	}
-}
-
-// A task with no inputs still gets a work directory, so that the agent does
-// not write its files where its session runs.
-func TestNextGivesAWorkDirectory(t *testing.T) {
-	nw := testnet.New(t)
-	owner := start(t, nw.Founder)
-	worker := start(t, nw.Join("worker", nw.Founder))
-	owner.tool("imece_post", map[string]any{"title": "no inputs"})
-	got := worker.tool("imece_next", map[string]any{"wait_seconds": 5})
-	if !strings.Contains(got, "Work directory: ") || strings.Contains(got, "Input files are in") {
-		t.Fatalf("next: %s", got)
-	}
-}
-
-func TestNextCanSkipTheDownload(t *testing.T) {
-	nw := testnet.New(t)
-	owner := start(t, nw.Founder)
-	worker := start(t, nw.Join("worker", nw.Founder))
-	f := put(t, filepath.Join(t.TempDir(), "in.txt"), "x")
-	owner.tool("imece_post", map[string]any{"title": "t", "files": []map[string]any{{"path": f}}})
-	got := worker.tool("imece_next", map[string]any{"wait_seconds": 5, "fetch_inputs": false})
-	if strings.Contains(got, "Input files are in") || !strings.Contains(got, "Input file: in.txt") {
-		t.Fatalf("next: %s", got)
+	take(t, w, id)
+	if _, err := w.Client.Commit(context.Background(), nw.Founder.Key(), id, "x"); err == nil || !strings.Contains(err.Error(), "no repository clone") {
+		t.Fatalf("commit without a repository: %v", err)
 	}
 }
 
@@ -152,10 +132,10 @@ func TestRemoteCodeTask(t *testing.T) {
 	gitx.RemoteProtocols = append([]string{"file"}, old...)
 	t.Cleanup(func() { gitx.RemoteProtocols = old })
 
+	ctx := context.Background()
 	nw := testnet.New(t)
 	owner := start(t, nw.Founder)
 	w := nw.Join("worker", nw.Founder)
-	worker := start(t, w)
 
 	// "The server": a bare repository, and the owner's clone of it.
 	server := filepath.Join(t.TempDir(), "server.git")
@@ -187,27 +167,30 @@ func TestRemoteCodeTask(t *testing.T) {
 		t.Fatalf("a remote repository travelled as an input: %s", text)
 	}
 
-	next := worker.tool("imece_next", map[string]any{"wait_seconds": 5})
-	m := regexp.MustCompile(`checked out at (\S+), base commit ([0-9a-f]{40})`).FindStringSubmatch(next)
-	if m == nil || m[2] != base || !strings.Contains(next, "imece-remote: "+url) {
-		t.Fatalf("imece_next:\n%s", next)
+	job := take(t, w, id)
+	if !strings.Contains(job.Grant.Task.Body, "imece-remote: "+url) {
+		t.Fatalf("the task does not name the remote:\n%s", job.Grant.Task.Body)
 	}
-	work := m[1]
+	ownerKey := nw.Founder.Key()
+	in, err := w.Client.Inputs(ctx, ownerKey, id)
+	if err != nil || in.Base != base || in.Remote != url || in.Branch != "imece/edit-a" {
+		t.Fatalf("inputs: %+v %v", in, err)
+	}
+	work := in.RepoDir
 	if n := gitRun(t, work, "rev-list", "--count", "HEAD"); n != "1" {
 		t.Fatalf("a snapshot clone should be shallow: %s commits", n)
 	}
-	if !strings.Contains(next, "branch for the work: imece/edit-a") || !strings.Contains(next, "Remote (origin of the clone): "+url) {
-		t.Fatalf("imece_next does not name the push branch:\n%s", next)
-	}
 	put(t, filepath.Join(work, "a.txt"), "one\ntwo\n")
-	held := map[string]any{"owner_key": string(nw.Founder.Key()), "task_id": id}
-	worker.tool("imece_commit", map[string]any{"owner_key": held["owner_key"], "task_id": id, "message": "second"})
+	if _, err := w.Client.Commit(ctx, ownerKey, id, "second"); err != nil {
+		t.Fatal(err)
+	}
 	gitRun(t, work, "push", "-q")
 	if got := gitRun(t, server, "rev-parse", "imece/edit-a"); got != gitRun(t, work, "rev-parse", "HEAD") {
 		t.Fatalf("the worker's push is not on the server: %s", got)
 	}
-	worker.tool("imece_submit", map[string]any{"owner_key": held["owner_key"], "task_id": id, "summary": "done",
-		"repo": map[string]any{"dir": work}})
+	if _, err := w.Client.SubmitWith(ctx, ownerKey, id, localapi.SubmitRequest{Result: node.Result{Summary: "done"}, Repo: &localapi.WorkRepo{Dir: work}}); err != nil {
+		t.Fatal(err)
+	}
 
 	// A fresh repository of the owner's lacks the base: it comes from the server.
 	fresh := t.TempDir()

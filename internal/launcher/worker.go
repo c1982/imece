@@ -2,9 +2,7 @@ package launcher
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,9 +13,10 @@ import (
 
 // A worker is a second node of the same network on this machine. A node never
 // takes the tasks it gives out, so a machine that gives work and also does
-// some needs one: an agent connected to the worker takes tasks from the node
-// (and from the other members) like any other member. The launcher runs it
-// beside the node, in a folder next to the node's: <node folder>-worker.
+// some needs one: the worker takes tasks from the node (and from the other
+// members) like any other member, and the app's agent (agent.go) does them.
+// The launcher runs it beside the node, in a folder next to the node's:
+// <node folder>-worker.
 
 // WorkerDir is the folder of the worker of the node in dir.
 func WorkerDir(dir string) string { return filepath.Clean(dir) + "-worker" }
@@ -29,7 +28,6 @@ type WorkerState struct {
 	Running   bool   `json:"running"`   // this launcher runs it
 	Elsewhere bool   `json:"elsewhere"` // another process runs it
 	LastError string `json:"last_error,omitempty"`
-	Agent     string `json:"agent"` // the command that connects a Claude Code agent to it
 }
 
 // workerState is nil when the node has no worker.
@@ -45,11 +43,6 @@ func (s *Server) workerState() *WorkerState {
 	ws.LastError = s.wErr
 	s.mu.Unlock()
 	ws.Elsewhere = !ws.Running && node.Running(dir)
-	bin, err := os.Executable()
-	if err != nil {
-		bin = "imece"
-	}
-	ws.Agent = fmt.Sprintf("claude mcp add --scope local imece -- %q mcp --dir %q", bin, dir)
 	return ws
 }
 
