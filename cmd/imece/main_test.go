@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"imece/internal/identity"
 	"imece/internal/localapi"
 	"imece/internal/testnet"
 )
@@ -68,6 +69,38 @@ func TestPositionalsAndFlagsInAnyOrder(t *testing.T) {
 	}
 	if *reason != "bad" || !c.json || len(c.args) != 1 || c.args[0] != "id1" {
 		t.Fatalf("%q %v %v", *reason, c.json, c.args)
+	}
+}
+
+// A node key can start with "-": it is a positional argument, not an
+// unknown flag. "--" ends the flags; a flag's value may start with "-"; an
+// unknown flag is still an error.
+func TestAKeyThatStartsWithADash(t *testing.T) {
+	raw := make([]byte, 32)
+	raw[0] = 0xF8 // base64url: the first six bits, 62, are "-"
+	key := string(identity.FromEd(raw))
+	if key[0] != '-' {
+		t.Fatalf("the key %q does not start with -", key)
+	}
+	c := newCLI("x", env{stderr: &bytes.Buffer{}}, true)
+	reason := c.String("reason", "", "")
+	if err := c.parse([]string{key, "task1", "--reason", "-not-a-flag", "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	if *reason != "-not-a-flag" || !c.json || len(c.args) != 2 || c.args[0] != key || c.args[1] != "task1" {
+		t.Fatalf("%q %v %q", *reason, c.json, c.args)
+	}
+	c = newCLI("x", env{stderr: &bytes.Buffer{}}, true)
+	if err := c.parse([]string{"--json", "--", "-x", "--json"}); err != nil || !c.json || len(c.args) != 2 || c.args[0] != "-x" || c.args[1] != "--json" {
+		t.Fatalf("after --: %v %v %q", err, c.json, c.args)
+	}
+	c = newCLI("x", env{stderr: &bytes.Buffer{}}, true)
+	if err := c.parse([]string{"--nope"}); err == nil || !strings.Contains(err.Error(), "not defined") {
+		t.Fatalf("an unknown flag: %v", err)
+	}
+	c = newCLI("x", env{stderr: &bytes.Buffer{}}, true)
+	if err := c.parse([]string{"--dir=/a", "id", "--json=false"}); err != nil || c.dir != "/a" || c.json || len(c.args) != 1 {
+		t.Fatalf("flags with =: %v %q %v %q", err, c.dir, c.json, c.args)
 	}
 }
 
