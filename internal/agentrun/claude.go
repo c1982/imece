@@ -50,9 +50,13 @@ func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client,
 
 	actx, stop := context.WithCancel(ctx)
 	defer stop()
+	// --setting-sources "" keeps the user's own settings out (hooks, plugins,
+	// CLAUDE.md): a hook that rewrites commands or sets the reply language
+	// must not change how a task is done. The login (OAuth) still works.
 	cmd := exec.CommandContext(actx, claude, "-p",
 		"--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions",
+		"--setting-sources", "",
 		"--strict-mcp-config", "--mcp-config", cfg)
 	cmd.Dir = workDir
 	cmd.Env = env

@@ -39,6 +39,9 @@ func TestThePageRunsTheAgent(t *testing.T) {
 	if code, msg := f.status("POST", "/agent/start", body); code != http.StatusConflict || !strings.Contains(msg, "start the node first") {
 		t.Fatalf("an agent with the node stopped: %d %s", code, msg)
 	}
+	if log := f.ok("GET", "/agent/log?after=0", nil)["entries"].([]any); len(log) != 1 || !strings.Contains(log[0].(map[string]any)["text"].(string), "the node does not run") {
+		t.Fatalf("the refused start is not in the log: %v", log)
+	}
 	f.ok("POST", "/start", nil)
 	a = agentOf(f.ok("POST", "/agent/start", body))
 	if a["phase"] != "waiting" || a["claude"] != claude || a["dir"] != f.dir || len(a["tags"].([]any)) != 2 {

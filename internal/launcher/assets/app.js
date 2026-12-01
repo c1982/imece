@@ -355,6 +355,7 @@
 
   function addEntries(entries) {
     const box = logBox();
+    if (!agentLog.count) box.replaceChildren();
     for (const e of entries) {
       agentLog.seq = Math.max(agentLog.seq, e.seq);
       box.append(h("div", { class: "entry k-" + e.kind },
@@ -404,9 +405,10 @@
     }
     box.append(h("div", { class: "actions" }, acts));
     const lb = logBox();
-    box.append(h("h3", null, "Log"),
-      agentLog.count ? lb : h("p", { class: "muted" }, "Nothing yet."),
-      agentLog.count ? h("p", { class: "muted small" }, "The full output of each run is in ", h("code", null, (a.dir || "") + "/agent-logs"), ".") : null);
+    // The log box is always there, so the page shows where the log comes.
+    if (!agentLog.count) lb.replaceChildren(h("div", { class: "empty muted" }, "No entries yet. Start the agent; what it does shows here."));
+    box.append(h("h3", null, "Log"), lb,
+      h("p", { class: "muted small" }, "The full output of each run is in ", h("code", null, (a.dir || "") + "/agent-logs"), "."));
     return box;
   }
 

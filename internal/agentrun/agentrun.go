@@ -148,6 +148,7 @@ func (r *Runner) Start(o Options) error {
 	}
 	claude, err := findClaude(o.Claude, env)
 	if err != nil {
+		r.add("", "error", "Cannot start the agent: "+err.Error())
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -211,6 +212,10 @@ func (r *Runner) add(task, kind, text string) {
 		r.log = append([]Entry(nil), r.log[len(r.log)-logSize:]...)
 	}
 }
+
+// Note puts a line of the app's own in the log, for example why a start
+// was refused.
+func (r *Runner) Note(kind, text string) { r.add("", kind, text) }
 
 func (r *Runner) addf(task, kind, format string, a ...any) {
 	r.add(task, kind, fmt.Sprintf(format, a...))

@@ -115,7 +115,7 @@ func TestTheAgentDoesATaskAndTheRunnerWaitsAgain(t *testing.T) {
 		t.Errorf("the prompt asks for heartbeats or keeps a mark:\n%s", prompt)
 	}
 	args, _ := os.ReadFile(filepath.Join(work, "args.txt"))
-	for _, must := range []string{"-p", "stream-json", "--dangerously-skip-permissions", "--strict-mcp-config", "--mcp-config"} {
+	for _, must := range []string{"-p", "stream-json", "--dangerously-skip-permissions", "--setting-sources", "--strict-mcp-config", "--mcp-config"} {
 		if !strings.Contains(string(args), must) {
 			t.Errorf("the agent's arguments lack %q: %s", must, args)
 		}
@@ -202,6 +202,11 @@ func TestStartNeedsClaude(t *testing.T) {
 	err := New().Start(Options{Dir: t.TempDir(), Bin: "/bin/false", Claude: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
 	if err == nil || !strings.Contains(err.Error(), "not at /no/such/claude") {
 		t.Fatalf("start: %v", err)
+	}
+	r := New()
+	_ = r.Start(Options{Dir: t.TempDir(), Bin: "/bin/false", Claude: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
+	if log := logText(r); !strings.Contains(log, "error Cannot start the agent: Claude Code is not at /no/such/claude") {
+		t.Errorf("the failed start is not in the log:\n%s", log)
 	}
 	if _, err := findClaude("", []string{"PATH=/nowhere"}); err != nil && !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("find: %v", err)

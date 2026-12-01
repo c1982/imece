@@ -82,6 +82,7 @@ func (s *Server) handleAgentStart(w http.ResponseWriter, r *http.Request) {
 	}
 	dir, who := s.agentTarget()
 	if !node.Running(dir) {
+		s.agent.Note("error", "Cannot start the agent: the "+who+" does not run. Start it first.")
 		writeError(w, http.StatusConflict, "start the "+who+" first: the agent does its tasks")
 		return
 	}

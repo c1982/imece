@@ -32,6 +32,8 @@ h3 { font-size: .95rem; margin: 1rem 0 .4rem; }
 .log { max-height: 32rem; overflow: auto; background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: .4rem .6rem; font-size: .8rem; line-height: 1.4; }
 .log .entry { display: grid; grid-template-columns: auto auto auto 1fr; gap: .5rem; padding: .15rem 0; border-bottom: 1px solid var(--line); }
 .log .entry:last-child { border-bottom: 0; }
+.log .empty { padding: .3rem 0; }
+.log { min-height: 4rem; }
 .log .t, .log .task, .log .kind { color: var(--muted); white-space: nowrap; }
 .log .text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .log .k-error .text, .log .k-error .kind { color: var(--bad); }
