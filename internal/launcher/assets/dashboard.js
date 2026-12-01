@@ -672,6 +672,80 @@
     header.live.className = "live" + (on ? " on" : "");
   }
 
+  // ---------- the agent of the app ----------
+  // A bar under the header shows what the agent of the imece app does: its
+  // state, the task, and its last log line. It has its own poll and touches
+  // no field, so it stays live while the user types. Its text (task titles,
+  // log lines) is text from other nodes and from the agent: text nodes only.
+  const LAUNCHER = "/launcher/v1";
+  const agentView = { bar: null, seq: 0, last: null, agent: null, busy: false, polling: false };
+
+  function minutesSince(ms) {
+    const m = Math.floor((Date.now() - ms) / 60000);
+    return m < 1 ? "under a minute" : m === 1 ? "1 minute" : m + " minutes";
+  }
+
+  function renderAgentBar() {
+    const a = agentView.agent, bar = agentView.bar;
+    if (!a) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const whose = a.for === "worker" ? "the worker" : "this node";
+    let dot = "idle", text;
+    if (a.phase === "working") {
+      dot = "ok";
+      text = [h("strong", null, "Working on task " + a.task), ": " + a.title, h("span", { class: "muted" }, " · " + minutesSince(a.since) + " · " + a.tool_calls + " tool calls")];
+    } else if (a.phase === "waiting") {
+      dot = "warn";
+      text = [h("strong", null, "Waiting for a task"), h("span", { class: "muted" }, " for " + whose + " · " + (a.done ? a.done + " handed back" : "none done yet"))];
+    } else if (a.last_error) {
+      dot = "bad";
+      text = [h("strong", null, "Stopped: "), a.last_error];
+    } else {
+      text = [h("strong", null, "Stopped"), h("span", { class: "muted" }, " · it does the tasks of " + whose + " when it runs")];
+    }
+    const kids = [h("span", { class: "dot " + dot }), h("span", { class: "label" }, "Agent"), h("span", { class: "state" }, text)];
+    const e = agentView.last;
+    if (e && a.phase !== "stopped") {
+      kids.push(h("span", { class: "last k-" + e.kind, title: e.text }, ago(Math.floor(e.time / 1000)) + " · " + e.kind + ": " + e.text.split("\n")[0]));
+    } else {
+      kids.push(h("span", { class: "grow" }));
+    }
+    if (a.phase !== "stopped") {
+      kids.push(h("button", { type: "button", class: "chip go", disabled: agentView.busy, onclick: function () { agentAct("/agent/stop"); } }, "Stop"));
+    } else if (a.node_up) {
+      kids.push(h("button", { type: "button", class: "chip go", disabled: agentView.busy, title: "Start with the settings on the Node page", onclick: function () {
+        agentAct("/agent/start", { tags: a.tags_setting || "", claude: a.claude_setting || "" });
+      } }, "Start"));
+    }
+    kids.push(h("a", { class: "chip go", href: "/agent" }, "Open the log"));
+    bar.className = "agentbar " + a.phase;
+    bar.replaceChildren.apply(bar, kids);
+  }
+
+  async function agentAct(path, body) {
+    agentView.busy = true;
+    renderAgentBar();
+    try { await api("POST", path, body === undefined ? {} : body, LAUNCHER); }
+    catch (err) { toast(err.message); }
+    agentView.busy = false;
+    await pollAgent();
+  }
+
+  async function pollAgent() {
+    if (agentView.polling || !token) return;
+    agentView.polling = true;
+    try {
+      const r = await api("GET", "/agent/log?after=" + agentView.seq + "&limit=1", undefined, LAUNCHER);
+      agentView.agent = r.agent;
+      if (r.entries && r.entries.length) {
+        agentView.last = r.entries[r.entries.length - 1];
+        agentView.seq = agentView.last.seq;
+      }
+    } catch (err) { /* the dashboard's own refresh reports a lost connection */ }
+    agentView.polling = false;
+    renderAgentBar();
+  }
+
   function build() {
     postDlg = buildPostDialog();
     addDlg = dialog("Add a member");
@@ -683,6 +757,7 @@
       menuButton.setAttribute("aria-expanded", String(!menu.hidden));
     } }, icon("users"), "Members", icon("down"));
     strip = h("div", null);
+    agentView.bar = h("div", { class: "agentbar", hidden: true, role: "status", "aria-live": "off" });
     tabsEl = h("div", { class: "tabs", role: "tablist" });
     panel = h("div", { class: "panel" });
     document.getElementById("app").replaceChildren(
@@ -693,6 +768,7 @@
         h("span", { class: "menu-wrap" }, menuButton, menu),
         h("button", { type: "button", class: "icon-text primary", onclick: function () { postDlg.dlg.showModal(); postDlg.focus.focus(); } }, icon("plus"), "Post task")),
       strip,
+      agentView.bar,
       h("p", { id: "note", class: "err pad", hidden: true }),
       h("main", { id: "main" }, tabsEl, panel),
       h("div", { id: "toast", role: "status" }),
@@ -790,6 +866,8 @@
     await refresh(true);
     setInterval(tickLeases, 1000);
     setInterval(function () { refresh(false); }, 15000);
+    pollAgent();
+    setInterval(function () { if (document.visibilityState === "visible") pollAgent(); }, 2000);
     stream();
   }
 

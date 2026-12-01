@@ -39,6 +39,19 @@ header.top { display: flex; gap: .5rem .75rem; align-items: center; padding: .6r
 .dot.warn { background: var(--warn); }
 button.chip { font: inherit; cursor: pointer; }
 button.chip:hover { background: var(--hover); border-color: var(--muted); }
+a.chip.go { text-decoration: none; color: var(--text); }
+a.chip.go:hover { background: var(--hover); border-color: var(--muted); }
+button.chip:disabled { opacity: .5; cursor: default; }
+/* the agent of the app: a bar under the header */
+.agentbar { display: flex; flex-wrap: wrap; gap: .35rem .6rem; align-items: center; padding: .45rem 1rem; border-bottom: 1px solid var(--line); font-size: .85rem; background: var(--panel); }
+.agentbar.working { background: var(--attn); }
+.agentbar .dot { width: .6rem; height: .6rem; }
+.agentbar .dot.idle { background: var(--muted); }
+.agentbar .label { font-weight: 600; }
+.agentbar .state { min-width: 0; overflow-wrap: anywhere; }
+.agentbar .last { flex: 1; min-width: 8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; }
+.agentbar .last.k-error { color: var(--bad); }
+.agentbar .last.k-tool { color: var(--accent); }
 .parts { display: inline-flex; gap: .6rem; }
 .part, .state { display: inline-flex; align-items: center; gap: .3rem; }
 

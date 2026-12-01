@@ -205,7 +205,9 @@ The loop is code in the app, not a prompt (package `internal/agentrun`):
 The **Agent log** page (`/agent`, linked from the Node page and from the dashboard) shows the agent's state and a
 live log: the agent's text, each tool call with its telling inputs (the command, the file, the summary), the start of
 each tool's answer, errors, and at the end of each run its time, turns, tokens and cost. It filters by kind of entry,
-by task and by text, and follows the end of the log until you scroll up. The full output of each run (Claude Code's `stream-json`) is in `NODE_DIR/agent-logs/`. The app gives the agent
+by task and by text, and follows the end of the log until you scroll up. The dashboard shows the agent in a bar under its header: working (on
+which task, for how long, how many tool calls), waiting or stopped (and why), its last log line, start or stop, and a
+link to the log. The full output of each run (Claude Code's `stream-json`) is in `NODE_DIR/agent-logs/`. The app gives the agent
 the PATH of your login shell, so the tools a task needs (go, node, git from Homebrew) are there when the app starts from
 the Dock.
 
