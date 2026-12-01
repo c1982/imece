@@ -136,6 +136,7 @@ type Node struct {
 	mu       sync.Mutex
 	clients  map[identity.PublicKey]*http.Client
 	hints    map[peer.ID][]string // addresses other members told; capped, in memory
+	lan      map[peer.ID][]string // addresses mDNS found; capped, in memory
 	reaching map[reachKey]bool
 	lastLog  map[peer.ID]string // the last thing logged about each peer, to log changes only
 }
@@ -349,7 +350,7 @@ func Open(dir string, opts Options) (n *Node, err error) {
 		blobs:      blob.New(filepath.Join(dir, blobDir)),
 		local:      opts.Local,
 		directWait: opts.DirectWait,
-		clients:    map[identity.PublicKey]*http.Client{}, hints: map[peer.ID][]string{}, reaching: map[reachKey]bool{},
+		clients:    map[identity.PublicKey]*http.Client{}, hints: map[peer.ID][]string{}, lan: map[peer.ID][]string{}, reaching: map[reachKey]bool{},
 		lastLog: map[peer.ID]string{}, log: opts.Log,
 	}
 	n.maxBlob.Store(opts.maxBlob())
@@ -448,6 +449,9 @@ func (n *Node) Serve(ctx context.Context) error {
 func (n *Node) background(ctx context.Context) {
 	if !n.local {
 		n.net.Discover(ctx, n.secret, func(ai peer.AddrInfo, where string) {
+			if where == p2p.FoundLAN {
+				n.sawOnLAN(ai)
+			}
 			if !n.auth.Has(ai.ID) {
 				n.logPeer(ai.ID, "found (%s), %d address(es); trying", where, len(ai.Addrs))
 			}
