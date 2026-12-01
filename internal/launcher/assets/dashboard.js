@@ -689,6 +689,7 @@
       h("header", { class: "top" },
         h("h1", null, "imece · ", header.name), header.live, h("span", { class: "grow" }),
         h("a", { class: "btn-link", href: "/", title: "Start, stop, secret" }, "Node"),
+        h("a", { class: "btn-link", href: "/agent", title: "What the agent of this app does" }, "Agent log"),
         h("span", { class: "menu-wrap" }, menuButton, menu),
         h("button", { type: "button", class: "icon-text primary", onclick: function () { postDlg.dlg.showModal(); postDlg.focus.focus(); } }, icon("plus"), "Post task")),
       strip,

@@ -458,7 +458,7 @@ func TestTheNodesAPIIsServedUnderTheLaunchersToken(t *testing.T) {
 
 func TestTheDashboardPageIsServedWithoutAToken(t *testing.T) {
 	f := newFixture(t, nil)
-	for _, p := range []string{"/dashboard", "/dashboard.js", "/dashboard.css"} {
+	for _, p := range []string{"/dashboard", "/dashboard.js", "/dashboard.css", "/agent", "/agent.js", "/agent.css"} {
 		req, _ := http.NewRequest("GET", "http://"+f.s.ln.Addr().String()+p, nil)
 		resp, err := f.cl.Do(req)
 		if err != nil {

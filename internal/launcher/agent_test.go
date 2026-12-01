@@ -62,6 +62,9 @@ func TestThePageRunsTheAgent(t *testing.T) {
 		}
 		return strings.Contains(text, "The agent started") && strings.Contains(text, "tags: go, docs")
 	})
+	if last := f.ok("GET", "/agent/log?after=0&limit=1", nil)["entries"].([]any); len(last) != 1 {
+		t.Fatalf("limit 1: %v", last)
+	}
 	if later := f.ok("GET", "/agent/log?after=1000000", nil)["entries"].([]any); len(later) != 0 {
 		t.Fatalf("entries after the last: %v", later)
 	}

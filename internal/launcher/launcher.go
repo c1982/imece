@@ -266,6 +266,9 @@ var staticFiles = map[string][2]string{
 	"/dashboard":     {"dashboard.html", "text/html; charset=utf-8"},
 	"/dashboard.js":  {"dashboard.js", "text/javascript; charset=utf-8"},
 	"/dashboard.css": {"dashboard.css", "text/css; charset=utf-8"},
+	"/agent":         {"agent.html", "text/html; charset=utf-8"},
+	"/agent.js":      {"agent.js", "text/javascript; charset=utf-8"},
+	"/agent.css":     {"agent.css", "text/css; charset=utf-8"},
 }
 
 // staticHandler serves the pages. They hold no node data and check no token.

@@ -133,7 +133,8 @@
       : h("span", { class: "off", title: "Start the node to open the dashboard" }, "Dashboard");
     return h("nav", { class: "menu" },
       h("a", { href: "#", class: "brand" }, "imece"),
-      h("div", { class: "links" }, item("create", "Create"), item("join", "Join"), dash));
+      h("div", { class: "links" }, item("create", "Create"), item("join", "Join"), dash,
+        state && state.configured ? h("a", { href: "/agent" }, "Agent log") : null));
   }
 
   function start() {
@@ -332,43 +333,6 @@
 
   // ---------- the agent ----------
 
-  // The log of the agent: kept between renders, so a render does not lose
-  // what was shown or where the user scrolled.
-  const agentLog = { seq: 0, box: null, follow: true, count: 0 };
-  const LOG_MAX = 5000;
-
-  function logBox() {
-    if (!agentLog.box) {
-      agentLog.box = h("div", { class: "log mono", role: "log", "aria-live": "off" });
-      agentLog.box.addEventListener("scroll", function () {
-        const b = agentLog.box;
-        agentLog.follow = b.scrollHeight - b.scrollTop - b.clientHeight < 24;
-      });
-    }
-    return agentLog.box;
-  }
-
-  function clock(ms) {
-    const d = new Date(ms);
-    return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return String(n).padStart(2, "0"); }).join(":");
-  }
-
-  function addEntries(entries) {
-    const box = logBox();
-    if (!agentLog.count) box.replaceChildren();
-    for (const e of entries) {
-      agentLog.seq = Math.max(agentLog.seq, e.seq);
-      box.append(h("div", { class: "entry k-" + e.kind },
-        h("span", { class: "t" }, clock(e.time)),
-        e.task ? h("span", { class: "task" }, e.task.slice(0, 8)) : null,
-        h("span", { class: "kind" }, e.kind),
-        h("span", { class: "text" }, e.text)));
-      agentLog.count++;
-    }
-    while (agentLog.count > LOG_MAX && box.firstChild) { box.firstChild.remove(); agentLog.count--; }
-    if (agentLog.follow) box.scrollTop = box.scrollHeight;
-  }
-
   function minutes(ms) {
     const m = Math.floor(ms / 60000);
     return m < 1 ? "less than a minute" : m === 1 ? "1 minute" : m + " minutes";
@@ -403,34 +367,18 @@
       if (a.tags && a.tags.length) box.append(h("p", { class: "muted" }, "Tags: " + a.tags.join(", ")));
       box.append(h("p", { class: "muted" }, "Claude Code: ", h("code", null, a.claude)));
     }
+    // The log has a page of its own (/agent).
+    acts.push(h("a", { class: "btn", href: "/agent" }, "Open the log"));
     box.append(h("div", { class: "actions" }, acts));
-    const lb = logBox();
-    // The log box is always there, so the page shows where the log comes.
-    if (!agentLog.count) lb.replaceChildren(h("div", { class: "empty muted" }, "No entries yet. Start the agent; what it does shows here."));
-    box.append(h("h3", null, "Log"), lb,
-      h("p", { class: "muted small" }, "The full output of each run is in ", h("code", null, (a.dir || "") + "/agent-logs"), "."));
     return box;
   }
 
   function doAgentStart() {
     return act(async function () {
       await api("POST", "/agent/start", { tags: drafts.agentTags || "", claude: drafts.agentClaude || "" });
-      await pollLog();
     });
   }
-  function doAgentStop() { return act(async function () { await api("POST", "/agent/stop"); await pollLog(); }); }
-
-  let polling = false;
-  async function pollLog() {
-    if (polling || !token) return;
-    polling = true;
-    try {
-      const r = await api("GET", "/agent/log?after=" + agentLog.seq);
-      if (r.entries && r.entries.length) addEntries(r.entries);
-      if (state && r.agent) state.agent = r.agent;
-    } catch (e) { /* the page's own refresh reports errors */ }
-    polling = false;
-  }
+  function doAgentStop() { return act(async function () { await api("POST", "/agent/stop"); }); }
 
   function doWorkerStart() { return act(async function () { await api("POST", "/worker/start"); }); }
   function doWorkerStop() { return act(async function () { await api("POST", "/worker/stop"); }); }
@@ -469,8 +417,6 @@
   }
 
   function render() {
-    const lb = agentLog.box;
-    const top = lb ? lb.scrollTop : 0;
     const app = document.getElementById("app");
     const main = h("main");
     const v = view();
@@ -486,7 +432,6 @@
       main.append(...home());
     }
     app.replaceChildren(menu(), main);
-    if (lb && lb.isConnected) lb.scrollTop = agentLog.follow ? lb.scrollHeight : top;
   }
 
   loadToken();
@@ -501,11 +446,5 @@
   setInterval(function () {
     if (!busy && !typing() && document.visibilityState === "visible") refresh();
   }, 5000);
-  // The agent's log comes often; the status line follows it.
-  setInterval(async function () {
-    if (document.visibilityState !== "visible" || !state || !state.agent) return;
-    const before = JSON.stringify(state.agent);
-    await pollLog();
-    if (!busy && !typing() && JSON.stringify(state.agent) !== before) render();
-  }, 1500);
+
 })();

@@ -125,11 +125,17 @@ func (s *Server) handleAgentStop(w http.ResponseWriter, _ *http.Request) {
 }
 
 // handleAgentLog gives the log entries after the sequence number "after",
-// and the agent's state.
+// the last "limit" of them (default 1000, at most 5000), and the agent's
+// state. The log page (/agent) asks for it again and again.
 func (s *Server) handleAgentLog(w http.ResponseWriter, r *http.Request) {
-	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	q := r.URL.Query()
+	after, _ := strconv.ParseInt(q.Get("after"), 10, 64)
+	limit, err := strconv.Atoi(q.Get("limit"))
+	if err != nil || limit <= 0 {
+		limit = 1000
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"entries": s.agent.Log(after, 1000),
+		"entries": s.agent.Log(after, min(limit, 5000)),
 		"agent":   s.agentState(),
 		"now":     time.Now().UnixMilli(),
 	})
