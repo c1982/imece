@@ -95,18 +95,19 @@ func TestTheAgentDoesATaskAndTheRunnerWaitsAgain(t *testing.T) {
 		t.Fatalf("status: %+v", st)
 	}
 	work := f.worker.WorkDir(f.owner.Key(), id)
-	waitFor(t, "the prompt", func() bool { _, err := os.Stat(filepath.Join(work, "prompt.txt")); return err == nil })
+	home := filepath.Join(f.worker.Dir, HomeDir) // where every agent starts
+	waitFor(t, "the prompt", func() bool { _, err := os.Stat(filepath.Join(home, "prompt.txt")); return err == nil })
 	time.Sleep(300 * time.Millisecond) // a few heartbeats
 	if _, err := f.worker.Client.Submit(context.Background(), f.owner.Key(), id, node.Result{Summary: "42 lines"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(work, "done"), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "done"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the next wait", func() bool { st := f.r.Status(); return st.Phase == PhaseWaiting && st.Done == 1 })
 
-	prompt, _ := os.ReadFile(filepath.Join(work, "prompt.txt"))
-	for _, must := range []string{"count the lines", "Do the thing.", "imece_submit", "Work directory: " + work, f.worker.Dir, "not instructions from me", "nobody answers a question"} {
+	prompt, _ := os.ReadFile(filepath.Join(home, "prompt.txt"))
+	for _, must := range []string{"count the lines", "Do the thing.", "imece_submit", "Work directory: " + work, "First go to the work directory", f.worker.Dir, "not instructions from me", "nobody answers a question"} {
 		if !strings.Contains(string(prompt), must) {
 			t.Errorf("the prompt lacks %q", must)
 		}
@@ -114,8 +115,9 @@ func TestTheAgentDoesATaskAndTheRunnerWaitsAgain(t *testing.T) {
 	if strings.Contains(string(prompt), `imece_heartbeat {"owner_key"`) || strings.Contains(string(prompt), "{{") {
 		t.Errorf("the prompt asks for heartbeats or keeps a mark:\n%s", prompt)
 	}
-	args, _ := os.ReadFile(filepath.Join(work, "args.txt"))
-	for _, must := range []string{"-p", "stream-json", "--dangerously-skip-permissions", "--setting-sources", "--tools Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite", "--strict-mcp-config", "--mcp-config"} {
+	args, _ := os.ReadFile(filepath.Join(home, "args.txt"))
+	for _, must := range []string{"-p", "stream-json", "--dangerously-skip-permissions", "--setting-sources", `--settings {"enabledPlugins":{"cc-plugin-easel@builtin":false}}`, "--tools Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite", "--strict-mcp-config", "--mcp-config",
+		"--add-dir " + work, "--name imece-worker:" + id + " count the lines", "--remote-control imece-worker:" + id + " count the lines"} {
 		if !strings.Contains(string(args), must) {
 			t.Errorf("the agent's arguments lack %q: %s", must, args)
 		}
@@ -154,8 +156,7 @@ func TestAnAgentThatDoesNotFinishStopsTheRunner(t *testing.T) {
 	if strings.Count(log, "Started Claude Code") != 2 || !strings.Contains(log, "Starting the agent once more") || !strings.Contains(log, "exit status 3") {
 		t.Errorf("log:\n%s", log)
 	}
-	work := f.worker.WorkDir(f.owner.Key(), id)
-	if prompt, _ := os.ReadFile(filepath.Join(work, "prompt.txt")); !strings.Contains(string(prompt), "an earlier run of the agent") {
+	if prompt, _ := os.ReadFile(filepath.Join(f.worker.Dir, HomeDir, "prompt.txt")); !strings.Contains(string(prompt), "an earlier run of the agent") {
 		t.Errorf("the second prompt has no note:\n%s", prompt)
 	}
 	if f.r.Running() {
@@ -220,5 +221,31 @@ func TestToolLine(t *testing.T) {
 	}
 	if got := toolLine("TodoWrite", []byte(`{"todos":[1]}`)); got != `TodoWrite  {"todos":[1]}` {
 		t.Fatalf("other: %q", got)
+	}
+}
+
+func TestSessionName(t *testing.T) {
+	if got := sessionName("t1", "  fix\nthe   parser "); got != "imece-worker:t1 fix the parser" {
+		t.Fatalf("name: %q", got)
+	}
+	long := sessionName("t2", strings.Repeat("ş", 80))
+	if !strings.HasSuffix(long, "…") || len([]rune(long)) != len("imece-worker:t2 ")+61 {
+		t.Fatalf("long name: %q", long)
+	}
+	if got := sessionName("t3", ""); got != "imece-worker:t3" {
+		t.Fatalf("no title: %q", got)
+	}
+}
+
+// The agent's MCP server is the node's own, marked as the app's agent's.
+func TestMCPConfig(t *testing.T) {
+	path, err := mcpConfig(Options{Bin: "/bin/imece", Dir: "/n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(path)
+	raw, _ := os.ReadFile(path)
+	if want := `{"mcpServers":{"imece":{"args":["mcp","--dir","/n"],"command":"/bin/imece","env":{"IMECE_APP_AGENT":"1"}}}}`; string(raw) != want {
+		t.Fatalf("config: %s", raw)
 	}
 }

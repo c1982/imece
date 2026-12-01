@@ -30,6 +30,34 @@ const LogDir = "agent-logs"
 // at once.
 const agentTools = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite"
 
+// agentSettings turns off a built-in plugin of Claude Code that does not load
+// at the same moment in every run: when it is there in one run and not in the
+// next, the system prompt differs and the prompt cache breaks early (measured:
+// about 7k tokens written for each task instead of about 2k). The agent does
+// not use it (it draws charts).
+const agentSettings = `{"enabledPlugins":{"cc-plugin-easel@builtin":false}}`
+
+// AppAgentEnv is set for the imece MCP server of the app's agent.
+const AppAgentEnv = "IMECE_APP_AGENT"
+
+// HomeDir is the folder in the node folder where every agent starts. Claude
+// Code writes its current directory into the system prompt; with the same
+// directory for every task, a new agent reads that prompt from the prompt
+// cache of the last one (measured: about 2k tokens written instead of about
+// 5k). The task's work directory comes with --add-dir, and the agent goes
+// there first.
+const HomeDir = "agent-home"
+
+// sessionName is the name of an agent's Claude Code session: imece-worker:,
+// the task and the start of its title (text from another node, on one line).
+func sessionName(id, title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if r := []rune(title); len(r) > 60 {
+		title = string(r[:60]) + "…"
+	}
+	return strings.TrimSpace("imece-worker:" + id + " " + title)
+}
+
 // runResult is how an agent run ended.
 type runResult struct {
 	err string // why the process failed, if it did
@@ -61,13 +89,21 @@ func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client,
 	// --setting-sources "" keeps the user's own settings out (hooks, plugins,
 	// CLAUDE.md): a hook that rewrites commands or sets the reply language
 	// must not change how a task is done. The login (OAuth) still works.
+	home := filepath.Join(o.Dir, HomeDir)
+	if err := ensureDir(home); err != nil {
+		return runResult{err: err.Error()}
+	}
+	name := sessionName(id, job.Grant.Task.Title)
 	cmd := exec.CommandContext(actx, claude, "-p",
 		"--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions",
-		"--setting-sources", "",
+		"--setting-sources", "", "--settings", agentSettings,
 		"--tools", agentTools,
-		"--strict-mcp-config", "--mcp-config", cfg)
-	cmd.Dir = workDir
+		"--strict-mcp-config", "--mcp-config", cfg,
+		"--add-dir", workDir,
+		"--name", name,
+		"--remote-control", name)
+	cmd.Dir = home
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(prompt)
 	setGroup(cmd)
@@ -151,7 +187,7 @@ func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client,
 // stay out). It holds no secret.
 func mcpConfig(o Options) (string, error) {
 	cfg := map[string]any{"mcpServers": map[string]any{
-		"imece": map[string]any{"command": o.Bin, "args": []string{"mcp", "--dir", o.Dir}},
+		"imece": map[string]any{"command": o.Bin, "args": []string{"mcp", "--dir", o.Dir}, "env": map[string]string{AppAgentEnv: "1"}},
 	}}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
