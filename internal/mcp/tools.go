@@ -101,6 +101,8 @@ func (s *Server) registry() []tool {
 			"git credentials. No password in it: members read the task."),
 		"remote": boolean("With dir: the worker clones from dir's origin instead of being sent the repository. The base commit " +
 			"must be pushed."),
+		"branch": str("With url or remote: the branch of the remote that the worker pushes its commits to and pulls from, with " +
+			"the worker's own git credentials. The worker can also pull the branch of the base commit."),
 		"base": str("Commit or ref to start from. Default HEAD (of dir, or of the remote)."),
 		"scope": map[string]any{"type": "string", "enum": []string{"snapshot", "full", "files"},
 			"description": "snapshot (default): that commit without history (a remote clone is shallow); full: with history; " +

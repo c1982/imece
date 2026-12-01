@@ -41,13 +41,49 @@ func remoteOf(body string) string {
 	return u
 }
 
-// withRemote appends the remote and base lines to a task's text.
-func withRemote(body, url, commit string) string {
+// remoteTask is what the last lines of a remote code task's text name.
+type remoteTask struct {
+	URL, Base          string
+	Branch, BaseBranch string
+}
+
+// remoteInfo reads the lines of a remote code task: the remote and base lines
+// (see remoteOf), and above them, in any order, at most one BranchLabel and
+// one BaseBranchLabel line, each with a name that passes gitx.CheckBranch. A
+// line that does not pass is not taken.
+func remoteInfo(body string) remoteTask {
+	r := remoteTask{URL: remoteOf(body), Base: baseOf(body)}
+	if r.URL == "" {
+		return remoteTask{}
+	}
+	lines := strings.Split(strings.TrimRight(body, "\r\n \t"), "\n")
+	for i := len(lines) - 3; i >= 0 && i >= len(lines)-4; i-- {
+		line := strings.TrimRight(lines[i], "\r \t")
+		if b, ok := strings.CutPrefix(line, BranchLabel); ok && r.Branch == "" && gitx.CheckBranch(b) == nil {
+			r.Branch = b
+		} else if b, ok := strings.CutPrefix(line, BaseBranchLabel); ok && r.BaseBranch == "" && gitx.CheckBranch(b) == nil {
+			r.BaseBranch = b
+		} else {
+			break
+		}
+	}
+	return r
+}
+
+// withRemote appends the lines of r to a task's text: the branch lines, the
+// remote line and the base line.
+func withRemote(body string, r remoteTask) string {
 	body = strings.TrimRight(body, "\r\n \t")
 	if body != "" {
 		body += "\n\n"
 	}
-	return body + RemoteLabel + url + "\n" + BaseLabel + commit
+	if r.Branch != "" {
+		body += BranchLabel + r.Branch + "\n"
+	}
+	if r.BaseBranch != "" {
+		body += BaseBranchLabel + r.BaseBranch + "\n"
+	}
+	return body + RemoteLabel + r.URL + "\n" + BaseLabel + r.Base
 }
 
 // withBase appends the base line to a task's text.
@@ -59,15 +95,15 @@ func withBase(body, commit string) string {
 	return body + "\n\n" + BaseLabel + commit
 }
 
-// keepBase gives a replacement text the base line (and the remote line) of
-// the old one when the new text has none.
+// keepBase gives a replacement text the base line (and the remote and branch
+// lines) of the old one when the new text has none.
 func keepBase(old, replacement string) string {
 	c := baseOf(old)
 	if c == "" || baseOf(replacement) != "" {
 		return replacement
 	}
-	if u := remoteOf(old); u != "" {
-		return withRemote(replacement, u, c)
+	if r := remoteInfo(old); r.URL != "" {
+		return withRemote(replacement, r)
 	}
 	return withBase(replacement, c)
 }

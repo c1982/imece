@@ -307,6 +307,26 @@ func renderInputs(in localapi.InputsResponse, err error) string {
 		}
 		fmt.Fprintf(&b, ". Edit the files there and record them with imece_commit (or commit with git, if you have a shell); "+
 			"imece_submit with repo {dir: %q} sends the commits since the base.\n", in.RepoDir)
+		if in.Remote != "" {
+			fmt.Fprintf(&b, "The clone has the remote %s as origin. With a shell, you can use git there with your own git credentials:", in.Remote)
+			var pulls []string
+			if in.Branch != "" {
+				pulls = append(pulls, in.Branch)
+			}
+			if in.BaseBranch != "" && in.BaseBranch != in.Branch {
+				pulls = append(pulls, in.BaseBranch)
+			}
+			for _, br := range pulls {
+				fmt.Fprintf(&b, " git pull origin %s;", br)
+			}
+			if in.Branch != "" {
+				fmt.Fprintf(&b, " git push (it pushes to the branch %s of origin; never use --force). "+
+					"If git pull stops because the clone is shallow, run git fetch --unshallow first. "+
+					"If the branch %s is not on origin yet, git push makes it.\n", in.Branch, in.Branch)
+			} else {
+				b.WriteString(" the task names no branch to push to, so do not push.\n")
+			}
+		}
 	}
 	return b.String()
 }

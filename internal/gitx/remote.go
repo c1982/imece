@@ -83,49 +83,130 @@ func remoteArgs(args ...string) []string {
 }
 
 // ResolveRemote returns the commit ref names in the remote repository (a
-// full hash is returned as it is).
-func ResolveRemote(ctx context.Context, rawURL, ref string) (string, error) {
+// full hash is returned as it is), and the branch of the remote that ref
+// names: ref itself when it is a branch, the branch HEAD points at for "" or
+// HEAD, else "".
+func ResolveRemote(ctx context.Context, rawURL, ref string) (commit, branch string, err error) {
 	if err := CheckRemote(rawURL); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if isHash(ref) {
-		return ref, nil
+		return ref, "", nil
 	}
 	if ref == "" {
 		ref = "HEAD"
 	}
 	if strings.HasPrefix(ref, "-") {
-		return "", fmt.Errorf("gitx: bad ref %q", ref)
+		return "", "", fmt.Errorf("gitx: bad ref %q", ref)
 	}
-	out, err := remoteCmd(ctx, "").line(remoteArgs("ls-remote", "--", rawURL, ref, ref+"^{}")...)
+	out, err := remoteCmd(ctx, "").line(remoteArgs("ls-remote", "--symref", "--", rawURL, ref, ref+"^{}")...)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	// An annotated tag is listed twice: the tag, then the commit (^{}).
+	// An annotated tag is listed twice: the tag, then the commit (^{}). A
+	// symbolic ref (HEAD) comes as "ref: refs/heads/<branch>\tHEAD".
 	found := map[string]string{}
+	symref := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
-		if oid, name, ok := strings.Cut(line, "\t"); ok && isHash(oid) {
+		oid, name, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		if target, isRef := strings.CutPrefix(oid, "ref: "); isRef {
+			symref[name] = target
+		} else if isHash(oid) {
 			found[name] = oid
 		}
 	}
+	branchOf := func(name string) string {
+		if t, ok := symref[name]; ok {
+			name = t
+		}
+		b, _ := strings.CutPrefix(name, "refs/heads/")
+		if b == name || CheckBranch(b) != nil {
+			return ""
+		}
+		return b
+	}
 	for _, name := range []string{ref, "refs/heads/" + ref, "refs/tags/" + ref + "^{}", "refs/tags/" + ref, ref + "^{}"} {
 		if oid, ok := found[name+"^{}"]; ok && !strings.HasSuffix(name, "^{}") {
-			return oid, nil
+			return oid, branchOf(name), nil
 		}
 		if oid, ok := found[name]; ok {
-			return oid, nil
+			return oid, branchOf(name), nil
 		}
 	}
-	return "", fmt.Errorf("gitx: %s has no ref %q", rawURL, ref)
+	return "", "", fmt.Errorf("gitx: %s has no ref %q", rawURL, ref)
+}
+
+// branchRE is the form of a branch name that a task may carry: git's rules
+// for a ref name, kept to plain characters, so that the name is safe to read
+// from another member's text and to pass to git.
+var branchRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]*$`)
+
+// CheckBranch reports whether name may name a branch of a remote repository
+// in a task.
+func CheckBranch(name string) error {
+	bad := !branchRE.MatchString(name) || len(name) > 200 || strings.Contains(name, "..") ||
+		strings.Contains(name, "//") || strings.Contains(name, "/.") || strings.HasSuffix(name, "/") ||
+		strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") || strings.Contains(name, ".lock/") || name == "HEAD"
+	if bad {
+		return fmt.Errorf("gitx: %q is not a usable branch name", name)
+	}
+	return nil
+}
+
+// UpstreamBranch is the branch of the remote at rawURL that ref (default
+// HEAD) of repoDir comes from: the upstream of a local branch, or the branch
+// of a remote-tracking ref. It is "" when ref is no such branch, or its remote
+// has another URL.
+func UpstreamBranch(repoDir, ref, rawURL string) string {
+	c := cmd{dir: repoDir}
+	if ref == "" || ref == "HEAD" {
+		b, err := c.line("symbolic-ref", "--quiet", "HEAD")
+		if err != nil {
+			return ""
+		}
+		ref = b
+	} else if strings.HasPrefix(ref, "-") {
+		return ""
+	} else if full, err := c.line("rev-parse", "--symbolic-full-name", ref); err == nil && full != "" {
+		ref = full
+	}
+	var remote, branch string
+	if local, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+		remote, _ = c.line("config", "--get", "branch."+local+".remote")
+		merge, _ := c.line("config", "--get", "branch."+local+".merge")
+		branch, _ = strings.CutPrefix(merge, "refs/heads/")
+	} else if rest, ok := strings.CutPrefix(ref, "refs/remotes/"); ok {
+		remote, branch, _ = strings.Cut(rest, "/")
+	}
+	if remote == "" || branch == "" || CheckBranch(branch) != nil {
+		return ""
+	}
+	if u, _ := c.line("config", "--get", "remote."+remote+".url"); u != rawURL {
+		return ""
+	}
+	return branch
 }
 
 // CloneRemote fetches commit from the remote repository into destDir, which
 // must not exist, with the work tree checked out on branch main. shallow
 // fetches the commit without its history. A clone that fails or is
 // cancelled leaves nothing at destDir.
-func CloneRemote(ctx context.Context, rawURL, commit string, shallow bool, destDir string) error {
+//
+// The clone gets the remote as origin, so that the worker can pull and push
+// with plain git: its configuration allows only RemoteProtocols, runs no
+// hooks and no submodules, and, with push, makes that branch of origin the
+// upstream of main for git pull and git push.
+func CloneRemote(ctx context.Context, rawURL, commit string, shallow bool, destDir, push string) error {
 	if err := CheckRemote(rawURL); err != nil {
 		return err
+	}
+	if push != "" {
+		if err := CheckBranch(push); err != nil {
+			return err
+		}
 	}
 	if !isHash(commit) {
 		return fmt.Errorf("gitx: bad commit %q", commit)
@@ -153,7 +234,42 @@ func CloneRemote(ctx context.Context, rawURL, commit string, shallow bool, destD
 	if head, err := local.line("rev-parse", "HEAD"); err != nil || head != commit {
 		return fmt.Errorf("gitx: the clone is at %q, not %s", head, commit)
 	}
+	if err := setOrigin(local, rawURL, push); err != nil {
+		return err
+	}
 	return os.Rename(tmp, destDir)
+}
+
+// setOrigin writes the remote and the safety settings of a clone into its
+// configuration, which the worker's own git then reads.
+func setOrigin(c cmd, rawURL, push string) error {
+	conf := [][2]string{
+		{"remote.origin.url", rawURL},
+		{"remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
+		{"remote.origin.tagOpt", "--no-tags"},
+		{"core.hooksPath", os.DevNull},
+		{"core.fsmonitor", "false"},
+		{"submodule.recurse", "false"},
+		{"fetch.recurseSubmodules", "false"},
+		{"protocol.allow", "never"},
+		{"pull.rebase", "false"},
+	}
+	for _, p := range RemoteProtocols {
+		conf = append(conf, [2]string{"protocol." + p + ".allow", "always"})
+	}
+	if push != "" {
+		conf = append(conf,
+			[2]string{"branch." + Branch + ".remote", "origin"},
+			[2]string{"branch." + Branch + ".merge", "refs/heads/" + push},
+			[2]string{"remote.origin.push", "refs/heads/" + Branch + ":refs/heads/" + push},
+			[2]string{"push.default", "upstream"})
+	}
+	for _, kv := range conf {
+		if _, err := c.git("config", "--local", kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // FetchRemoteCommit makes sure commit is in the repository at repoDir,

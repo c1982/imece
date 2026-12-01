@@ -168,7 +168,7 @@ func TestRemoteCodeTask(t *testing.T) {
 	}
 
 	text := owner.tool("imece_post", map[string]any{"title": "edit a", "body": "Add a line to a.txt.",
-		"repo": map[string]any{"dir": mine, "remote": true, "base": base}})
+		"repo": map[string]any{"dir": mine, "remote": true, "base": base, "branch": "imece/edit-a"}})
 	id := idPattern.FindStringSubmatch(text)[1]
 	if strings.Contains(text, "1 input") {
 		t.Fatalf("a remote repository travelled as an input: %s", text)
@@ -183,9 +183,17 @@ func TestRemoteCodeTask(t *testing.T) {
 	if n := gitRun(t, work, "rev-list", "--count", "HEAD"); n != "1" {
 		t.Fatalf("a snapshot clone should be shallow: %s commits", n)
 	}
+	if !strings.Contains(next, "imece-branch: imece/edit-a") || !strings.Contains(next, "git pull origin imece/edit-a") ||
+		!strings.Contains(next, "git push (it pushes to the branch imece/edit-a") {
+		t.Fatalf("imece_next does not name the push branch:\n%s", next)
+	}
 	put(t, filepath.Join(work, "a.txt"), "one\ntwo\n")
 	held := map[string]any{"owner_key": string(nw.Founder.Key()), "task_id": id}
 	worker.tool("imece_commit", map[string]any{"owner_key": held["owner_key"], "task_id": id, "message": "second"})
+	gitRun(t, work, "push", "-q")
+	if got := gitRun(t, server, "rev-parse", "imece/edit-a"); got != gitRun(t, work, "rev-parse", "HEAD") {
+		t.Fatalf("the worker's push is not on the server: %s", got)
+	}
 	worker.tool("imece_submit", map[string]any{"owner_key": held["owner_key"], "task_id": id, "summary": "done",
 		"repo": map[string]any{"dir": work}})
 

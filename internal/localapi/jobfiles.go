@@ -52,15 +52,16 @@ func (s *Server) inputs(ctx context.Context, r *http.Request, _ empty) (InputsRe
 		hasBundle = hasBundle || in.Name == RepoBundle
 	}
 	if !hasBundle {
-		u, base := remoteOf(j.Grant.Task.Body), baseOf(j.Grant.Task.Body)
-		if u == "" {
+		rt := remoteInfo(j.Grant.Task.Body)
+		if rt.URL == "" {
 			return resp, nil
 		}
 		repo := filepath.Join(resp.WorkDir, "repo")
-		if err := s.cloneRemote(ctx, u, base, j.Grant.Task.Scope != proto.ScopeFull, repo); err != nil {
+		if err := s.cloneRemote(ctx, rt, j.Grant.Task.Scope != proto.ScopeFull, repo); err != nil {
 			return resp, err
 		}
-		resp.RepoDir, resp.Base = repo, base
+		resp.RepoDir, resp.Base = repo, rt.Base
+		resp.Remote, resp.Branch, resp.BaseBranch = rt.URL, rt.Branch, rt.BaseBranch
 		return resp, nil
 	}
 	repo := filepath.Join(resp.WorkDir, "repo")
@@ -115,10 +116,10 @@ type cloneJob struct {
 	err  error
 }
 
-// cloneRemote clones url at commit into dest once. The clone runs on its own
+// cloneRemote clones the remote of rt at its base commit into dest once. The clone runs on its own
 // (a client that gives up on a request does not stop it), and a failed one is
 // tried again on the next request.
-func (s *Server) cloneRemote(ctx context.Context, url, commit string, shallow bool, dest string) error {
+func (s *Server) cloneRemote(ctx context.Context, rt remoteTask, shallow bool, dest string) error {
 	if _, err := os.Stat(dest); err == nil {
 		return nil
 	}
@@ -142,7 +143,7 @@ func (s *Server) cloneRemote(ctx context.Context, url, commit string, shallow bo
 			}()
 			err := os.MkdirAll(filepath.Dir(dest), 0o700)
 			if err == nil {
-				err = gitx.CloneRemote(cctx, url, commit, shallow, dest)
+				err = gitx.CloneRemote(cctx, rt.URL, rt.Base, shallow, dest, rt.Branch)
 			}
 			s.clonesMu.Lock()
 			job.err = err
@@ -155,7 +156,7 @@ func (s *Server) cloneRemote(ctx context.Context, url, commit string, shallow bo
 	select {
 	case <-job.done:
 		if job.err != nil {
-			return badRequest{fmt.Errorf("cloning %s: %w", url, job.err)}
+			return badRequest{fmt.Errorf("cloning %s: %w", rt.URL, job.err)}
 		}
 		return nil
 	case <-ctx.Done():

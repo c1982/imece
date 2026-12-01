@@ -8,7 +8,7 @@ Give work to the imece network for me{{REQUEST}}
    - tags: a worker must offer them to take the card.
    - priority: some cards matter more.
    - after: the cards that must be accepted first. It sets the sequence only: the inputs of a card are fixed when you post it, so a card does not get the result of a card it waits for. If a card needs the files or the code of another card, post it when you have accepted that result, with that result in its inputs.
-   - inputs: files (local files) or repo (a git repository; scope snapshot unless the worker needs the history). Use repo with remote or url only if I asked for it and the base commit is pushed.
+   - inputs: files (local files) or repo (a git repository; scope snapshot unless the worker needs the history). Use repo with remote or url only if I asked for it and the base commit is pushed. With remote or url, give branch if the worker must push its commits to the remote; the worker can then also pull that branch and the branch of the base commit.
 4. Show me the cards in short (title, one line on what it asks, inputs, order) and wait for my yes before posting, unless I already told you to post them at once.
 5. Post the cards: imece_post for one, imece_post_many for several. Tell me the IDs.
 6. Follow them: call imece_results with wait_seconds 50, again and again, and for each item:
