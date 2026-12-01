@@ -56,7 +56,7 @@ func init() {
 		"wait":     {"wait for a task without an agent: ends when this node has taken one", "[--tags a,b] [--timeout SECONDS (default 1800)]", cmdWait},
 		"mcp":      {"run the MCP server on stdio (for an agent)", "", cmdMCP},
 		"prompts":  {"list the texts imece gives an agent, or copy built-in ones to ~/.imece/prompts to change them", "[NAME...]", cmdPrompts},
-		"agent":    {"add the /imece-todo, /imece-project, /imece-claim and /imece-claim-loop commands to an agent", "<claude|cursor|codex> [--idle-limit N (default 6)]", cmdAgent},
+		"agent":    {"add the /imece-todo, /imece-project and /imece-claim commands to an agent", "<claude|cursor|codex>", cmdAgent},
 	}
 }
 

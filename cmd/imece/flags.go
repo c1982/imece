@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"imece/internal/identity"
 	"imece/internal/localapi"
 )
 
@@ -42,18 +44,46 @@ func (c *cli) set(name string) bool {
 	return given
 }
 
-// parse reads flags and positional arguments in any order.
+// parse reads flags and positional arguments in any order. A node key is
+// base64url and can start with "-" (about one key in 64): an argument that is
+// no flag of the command but is a key is positional, not an unknown flag.
+// "--" ends the flags, and a flag's value may start with "-".
 func (c *cli) parse(args []string) error {
-	for {
-		if err := c.FlagSet.Parse(args); err != nil {
-			return err
+	var flags []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			c.args = append(c.args, args[i+1:]...)
+			break
 		}
-		if c.NArg() == 0 {
-			return nil
+		if len(a) < 2 || a[0] != '-' {
+			c.args = append(c.args, a)
+			continue
 		}
-		c.args = append(c.args, c.Arg(0))
-		args = c.FlagSet.Args()[1:]
+		name, _, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		f := c.Lookup(name)
+		if f == nil && isKey(a) {
+			c.args = append(c.args, a)
+			continue
+		}
+		flags = append(flags, a)
+		if f != nil && !hasValue && !isBoolFlag(f) && i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
 	}
+	return c.FlagSet.Parse(flags)
+}
+
+// isKey tells whether s is a node's public key.
+func isKey(s string) bool {
+	_, err := identity.PublicKey(s).Bytes()
+	return err == nil
+}
+
+func isBoolFlag(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
 }
 
 // positional checks the number of positional arguments.

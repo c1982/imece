@@ -24,7 +24,7 @@ flowchart LR
         n2[imece node] <-->|MCP| a2["Agent<br/>/imece-claim"]
     end
     subgraph C["Your other laptop"]
-        n3[imece node] <-->|MCP| a3["Agent<br/>/imece-claim-loop"]
+        n3["imece app"] <-->|MCP| a3["Claude Code<br/>for each task"]
     end
     n1 <-->|"tasks · results<br/>direct, encrypted"| n2
     n1 <-->|"tasks · results<br/>direct, encrypted"| n3
@@ -96,7 +96,7 @@ This installs the commands and prints the one line that adds the MCP server to y
 | On the machine that gives work | On the machines that take work |
 | --- | --- |
 | `/imece-todo write tests for the parser` | `/imece-claim`: take one task, do it, stop |
-| `/imece-project port this repository to Go` | `/imece-claim-loop`: keep taking tasks |
+| `/imece-project port this repository to Go` | In the imece app, **Start the agent**: it does one task after another with Claude Code |
 | `/imece-project research imece on the web and make it into a book` | |
 
 Your agent shows you the cards before it posts them. Then it waits for the results, checks them and tells you

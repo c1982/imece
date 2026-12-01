@@ -50,6 +50,7 @@ func cmdApp(ctx context.Context, e env, args []string) error {
 	}
 	fallback := !c.set("local-port")
 	srv, err = launcher.New(launcher.Options{
+		Texts:      mcp.Texts{Dir: textsDir()},
 		MCP:        appMCP(func() string { return srv.Dir() }),
 		RecentFile: recent,
 		Dir:        dir,

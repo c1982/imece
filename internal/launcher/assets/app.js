@@ -68,7 +68,7 @@
   let state = null;
   let shownSecret = "";   // not empty while the secret is on screen
   let busy = false;
-  const drafts = { name: "", port: "", secret: "", newSecret: "", workerName: "" };
+  const drafts = { name: "", port: "", secret: "", newSecret: "", workerName: "", agentTags: null, agentID: null, agentCommand: null };
 
   async function act(fn) {
     if (busy) return;
@@ -133,7 +133,8 @@
       : h("span", { class: "off", title: "Start the node to open the dashboard" }, "Dashboard");
     return h("nav", { class: "menu" },
       h("a", { href: "#", class: "brand" }, "imece"),
-      h("div", { class: "links" }, item("create", "Create"), item("join", "Join"), dash));
+      h("div", { class: "links" }, item("create", "Create"), item("join", "Join"), dash,
+        state && state.configured ? h("a", { href: "/agent" }, "Agent log") : null));
   }
 
   function start() {
@@ -266,6 +267,7 @@
     kids.push(h("div", { class: "actions" }, acts));
 
     kids.push(workerSection());
+    kids.push(agentSection());
 
     const sec = h("div", { class: "section" }, h("h2", null, "Add a member"),
       h("p", { class: "muted" }, "Whoever holds the network's secret is a member. Give it to a new member over a channel you trust."));
@@ -322,12 +324,72 @@
     }
     box.append(h("div", { class: "actions" }, acts));
     box.append(
-      h("p", { class: "muted" }, "Connect a Claude Code agent to the worker: run this in the folder the agent works in, then start the agent there and give it /imece-claim-loop."),
+      h("p", { class: "muted" }, "The agent below does the worker's tasks. To do one task yourself in Claude Code instead, run this in the folder the agent works in, then give it /imece-claim."),
       h("div", { class: "secret mono" }, w.agent),
       h("div", { class: "actions" }, h("button", { onclick: function () { copy(w.agent); } }, "Copy")),
       h("p", { class: "muted" }, "Worker folder: ", h("code", null, w.dir)));
     return box;
   }
+
+  // ---------- the agent ----------
+
+  function minutes(ms) {
+    const m = Math.floor(ms / 60000);
+    return m < 1 ? "less than a minute" : m === 1 ? "1 minute" : m + " minutes";
+  }
+
+  function agentSection() {
+    const a = state.agent;
+    const box = h("div", { class: "section" }, h("h2", null, "Agent"));
+    if (!a) return box;
+    if (drafts.agentTags === null) drafts.agentTags = a.tags_setting || "";
+    if (drafts.agentID === null) drafts.agentID = a.agent_setting || "";
+    if (drafts.agentCommand === null) drafts.agentCommand = a.command_setting || "";
+    const agents = a.agents || [];
+    const chosen = agents.find(function (x) { return x.id === drafts.agentID; }) || agents[0] || { id: "", name: "the agent" };
+    const whose = a.for === "worker" ? "the worker" : "this node";
+    let line;
+    if (a.phase === "working") line = "Working on task " + a.task + ": " + a.title + " (" + minutes(Date.now() - a.since) + ", " + a.tool_calls + " tool calls)";
+    else if (a.phase === "waiting") line = "Waiting for a task for " + whose + ". No model runs while it waits.";
+    else line = "The agent is stopped.";
+    box.append(h("div", { class: "status" },
+      h("span", { class: "dot " + (a.phase === "working" ? "ok" : a.phase === "waiting" ? "wait" : "") }),
+      h("span", null, line)));
+    if (a.phase !== "stopped" && a.done) box.append(h("p", { class: "muted" }, "Tasks handed back since the start: " + a.done));
+    if (a.last_error && a.phase === "stopped") box.append(h("p", { class: "note" }, a.last_error));
+    const acts = [];
+    if (a.phase === "stopped") {
+      box.append(
+        h("p", { class: "muted" }, "The agent does the tasks that " + whose + " takes, one after another. For each task it starts a coding agent in the task's folder, with the task in its prompt and every permission: a member of the network can have it run any command on this machine."),
+        agentSelect(agents),
+        field("Tags this machine offers (comma-separated, optional)", "agentTags", { placeholder: "go, docs" }),
+        field("The command of " + chosen.name + " (optional)", "agentCommand", { placeholder: "found on the PATH" }));
+      if (!a.node_up) box.append(h("p", { class: "note" }, "Start " + whose + " first."));
+      acts.push(h("button", { class: "primary", disabled: busy || !a.node_up, onclick: doAgentStart }, "Start the agent"));
+    } else {
+      acts.push(h("button", { class: "danger", disabled: busy, onclick: doAgentStop }, "Stop the agent"));
+      if (a.tags && a.tags.length) box.append(h("p", { class: "muted" }, "Tags: " + a.tags.join(", ")));
+      box.append(h("p", { class: "muted" }, a.agent + ": ", h("code", null, a.command)));
+    }
+    // The log has a page of its own (/agent).
+    acts.push(h("a", { class: "btn", href: "/agent" }, "Open the log"));
+    box.append(h("div", { class: "actions" }, acts));
+    return box;
+  }
+
+  // agentSelect chooses the coding agent; the command field follows it.
+  function agentSelect(agents) {
+    const sel = h("select", { onchange: function () { drafts.agentID = sel.value; drafts.agentCommand = ""; render(); } },
+      agents.map(function (x) { return h("option", { value: x.id, selected: x.id === drafts.agentID }, x.name); }));
+    return h("label", null, h("span", null, "Coding agent"), sel);
+  }
+
+  function doAgentStart() {
+    return act(async function () {
+      await api("POST", "/agent/start", { tags: drafts.agentTags || "", agent: drafts.agentID || "", command: drafts.agentCommand || "" });
+    });
+  }
+  function doAgentStop() { return act(async function () { await api("POST", "/agent/stop"); }); }
 
   function doWorkerStart() { return act(async function () { await api("POST", "/worker/start"); }); }
   function doWorkerStop() { return act(async function () { await api("POST", "/worker/stop"); }); }
@@ -388,9 +450,12 @@
   refresh();
   // Poll for a node that stopped or started elsewhere, but never while the
   // user is typing: a render would take the focus away.
-  setInterval(function () {
+  function typing() {
     const a = document.activeElement;
-    const typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
-    if (!busy && !typing && document.visibilityState === "visible") refresh();
+    return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
+  }
+  setInterval(function () {
+    if (!busy && !typing() && document.visibilityState === "visible") refresh();
   }, 5000);
+
 })();

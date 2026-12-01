@@ -21,7 +21,7 @@ func pageFS(t *testing.T) fs.FS {
 // (comments included, so nobody has to judge a mention). The dashboard shares
 // the launcher's token, which can show the network secret: this is the guard.
 func TestScriptsNeverBuildMarkupOrCodeFromStrings(t *testing.T) {
-	for _, name := range []string{"app.js", "dashboard.js"} {
+	for _, name := range []string{"app.js", "dashboard.js", "agent.js"} {
 		checkScript(t, name)
 	}
 }
@@ -39,7 +39,7 @@ func checkScript(t *testing.T, name string) {
 }
 
 func TestShellsHaveNoInlineScriptOrHandlers(t *testing.T) {
-	for _, name := range []string{"index.html", "dashboard.html"} {
+	for _, name := range []string{"index.html", "dashboard.html", "agent.html"} {
 		checkShell(t, name)
 	}
 }

@@ -16,7 +16,7 @@ func TestAgentWritesTheCommands(t *testing.T) {
 
 	code, out, msg := exec(t, "agent", "claude", "--dir", node)
 	if code != 0 || !strings.Contains(out, "claude mcp add --scope user --transport http imece http://127.0.0.1:7810/mcp") || !strings.Contains(out, "claude mcp add --scope user imece --") || !strings.Contains(out, node) ||
-		!strings.Contains(out, "/imece-todo, /imece-project, /imece-claim and /imece-claim-loop") {
+		!strings.Contains(out, "/imece-todo, /imece-project and /imece-claim.") || !strings.Contains(out, "start the agent in the imece app") {
 		t.Fatalf("agent claude: %d %q %s", code, out, msg)
 	}
 	give, err := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-todo.md"))
@@ -36,31 +36,24 @@ func TestAgentWritesTheCommands(t *testing.T) {
 	if err != nil || !strings.Contains(string(proj), "imece_post_many") || !strings.Contains(string(proj), "waves") || !strings.Contains(string(proj), "$ARGUMENTS") {
 		t.Fatalf("imece-project.md: %s %v", proj, err)
 	}
-	loop, err := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-claim-loop.md"))
-	if err != nil || !strings.Contains(string(loop), "go back to step 1") || !strings.Contains(string(loop), "$ARGUMENTS") {
-		t.Fatalf("imece-claim-loop.md: %s %v", loop, err)
-	}
-	// The loop waits with this node's own wait command and gives each
-	// subagent the path of the brief, not the brief.
-	brief := filepath.Join(node, briefFile)
-	for _, must := range []string{"wait --dir \"" + node + "\"", "Read the file " + brief, "If the count of idle rounds in sequence is 6, stop the loop", "--timeout 170"} {
-		if !strings.Contains(string(loop), must) {
-			t.Errorf("imece-claim-loop.md lacks %q", must)
+	// imece-claim-loop and its brief gave way to the app's agent: a run
+	// removes the files an earlier version wrote (a user's own file stays:
+	// see below).
+	commands := filepath.Join(home, ".claude", "commands")
+	oldLoop := filepath.Join(commands, "imece-claim-loop.md")
+	oldBrief := filepath.Join(node, retiredBrief)
+	for _, p := range []string{oldLoop, oldBrief} {
+		if err := os.WriteFile(p, []byte(mcp.AgentMark+" -->\nold\n"), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if strings.Contains(string(loop), "Brief for the subagent") || strings.Contains(string(loop), "imece_heartbeat") {
-		t.Errorf("imece-claim-loop.md copies the brief:\n%s", loop)
+	if code, out, msg := exec(t, "agent", "claude", "--dir", node); code != 0 || !strings.Contains(out, "removed "+oldLoop) || !strings.Contains(out, "removed "+oldBrief) {
+		t.Fatalf("a run after an old version: %d %q %s", code, out, msg)
 	}
-	if b, err := os.ReadFile(brief); err != nil || !strings.Contains(string(b), mcp.Texts{}.AgentMarkLine()) || !strings.Contains(string(b), "imece_submit") || !strings.Contains(string(b), `line "Tags:"`) {
-		t.Fatalf("the brief file: %s %v", b, err)
-	}
-	if code, _, msg := exec(t, "agent", "claude", "--dir", node, "--idle-limit", "3"); code != 0 {
-		t.Fatalf("--idle-limit 3: %d %s", code, msg)
-	} else if loop, _ := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-claim-loop.md")); !strings.Contains(string(loop), "If the count of idle rounds in sequence is 3, stop the loop") {
-		t.Errorf("--idle-limit 3 is not in the loop:\n%s", loop)
-	}
-	if code, _, _ := exec(t, "agent", "claude", "--dir", node, "--idle-limit", "0"); code != 2 {
-		t.Errorf("--idle-limit 0: %d", code)
+	for _, p := range []string{oldLoop, oldBrief} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s is still there", p)
+		}
 	}
 	// A second run replaces its own files.
 	if code, _, msg := exec(t, "agent", "claude", "--dir", node); code != 0 {
@@ -118,7 +111,7 @@ func TestPromptsCopiesAndAgentUsesThem(t *testing.T) {
 	t.Setenv("IMECE_PROMPTS", "")
 	node := filepath.Join(t.TempDir(), "node")
 	dir := filepath.Join(home, ".imece", "prompts")
-	if code, out, msg := exec(t, "prompts"); code != 0 || !strings.Contains(out, dir) || !strings.Contains(out, "claim-loop") {
+	if code, out, msg := exec(t, "prompts"); code != 0 || !strings.Contains(out, dir) || !strings.Contains(out, "agent-task") || strings.Contains(out, "claim-loop") {
 		t.Fatalf("prompts: %d %q %s", code, out, msg)
 	}
 	if code, _, _ := exec(t, "prompts", "nope"); code != 2 {
