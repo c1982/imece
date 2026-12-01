@@ -115,7 +115,7 @@ func TestTheAgentDoesATaskAndTheRunnerWaitsAgain(t *testing.T) {
 		t.Errorf("the prompt asks for heartbeats or keeps a mark:\n%s", prompt)
 	}
 	args, _ := os.ReadFile(filepath.Join(work, "args.txt"))
-	for _, must := range []string{"-p", "stream-json", "--dangerously-skip-permissions", "--setting-sources", "--strict-mcp-config", "--mcp-config"} {
+	for _, must := range []string{"-p", "stream-json", "--dangerously-skip-permissions", "--setting-sources", "--tools Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite", "--strict-mcp-config", "--mcp-config"} {
 		if !strings.Contains(string(args), must) {
 			t.Errorf("the agent's arguments lack %q: %s", must, args)
 		}

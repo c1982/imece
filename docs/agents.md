@@ -185,7 +185,10 @@ The loop is code in the app, not a prompt (package `internal/agentrun`):
 1. It waits for a task in the node (the long poll of `imece_next`). No model runs while it waits.
 2. When the node takes a task, it fetches the task's files and starts `claude -p` in the task's work directory, with
    the task in the prompt (`agent-task.md`), `--strict-mcp-config` and only this node's imece MCP server, and
-   `--dangerously-skip-permissions`. `--setting-sources ""` keeps your own Claude Code settings out (hooks,
+   `--dangerously-skip-permissions`. `--tools` gives it only the built-in tools a code or research task needs (Bash,
+   Read, Edit, Write, Glob, Grep, WebFetch, WebSearch, TodoWrite): every tool's schema is sent on each turn, so the
+   fixed context of a turn drops from about 25k to about 18k tokens, and the imece tools come at once, with no tool
+   search turn. `--setting-sources ""` keeps your own Claude Code settings out (hooks,
    plugins, `CLAUDE.md`), so they do not change how a task is done; your login still works. Each task gets a new
    process: the context of one task never reaches the next.
 3. While the agent works, the app renews the lease every 5 minutes; the agent never calls `imece_heartbeat`. When the

@@ -22,6 +22,14 @@ import (
 // the app shows, which has only the start of each text.
 const LogDir = "agent-logs"
 
+// agentTools are the built-in tools of Claude Code the agent gets: what a
+// code or research task needs. Each tool's schema is sent on every turn, and
+// with the full set Claude Code also defers the imece tools behind a tool
+// search, which costs one more turn. With this set a turn reads about 18k
+// tokens of fixed context instead of about 25k, and the imece tools are there
+// at once.
+const agentTools = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite"
+
 // runResult is how an agent run ended.
 type runResult struct {
 	err string // why the process failed, if it did
@@ -57,6 +65,7 @@ func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client,
 		"--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions",
 		"--setting-sources", "",
+		"--tools", agentTools,
 		"--strict-mcp-config", "--mcp-config", cfg)
 	cmd.Dir = workDir
 	cmd.Env = env
