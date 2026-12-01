@@ -142,7 +142,7 @@ func (h *HTTP) open() (*httpSession, string) {
 	// from now: on a coarse clock every session can have been used at now,
 	// and a search for one before now would find none and loop for ever
 	// with the lock held. A session with a request that has not ended (a
-	// long wait in imece_results or imece_next) is in use: it goes only
+	// long wait in imece_results) is in use: it goes only
 	// when every session is in use.
 	for len(h.sessions) >= maxSessions {
 		delete(h.sessions, h.oldest())

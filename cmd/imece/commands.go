@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"imece/internal/localapi"
 	"imece/internal/mcp"
@@ -179,61 +178,6 @@ func cmdReceipts(ctx context.Context, e env, args []string) error {
 	})
 }
 
-// waitDefaultSeconds is how long imece wait waits when --timeout is not given.
-const waitDefaultSeconds = 30 * 60
-
-// waitPollSeconds is how long one ask of the node lasts. The parent is checked
-// between asks, so a wait whose agent is gone ends before it takes a task.
-const waitPollSeconds = 10
-
-// cmdWait waits for work without an agent: it asks the node for a task again
-// and again, and ends when the node has taken one or after --timeout. An agent
-// runs it in a shell instead of calling imece_next in a loop, so the wait
-// costs no tokens. The task stays with this node, so imece_next gives it at
-// once. It never waits for ever, and it ends without taking a task when the
-// process that started it is gone: a task taken with no agent to do it would
-// stay held until its lease ends.
-func cmdWait(ctx context.Context, e env, args []string) error {
-	var tags string
-	timeout := waitDefaultSeconds
-	return remote(ctx, e, "wait", args, [2]int{0, 0},
-		func(c *cli) {
-			c.StringVar(&tags, "tags", "", "comma-separated tags you offer")
-			c.IntVar(&timeout, "timeout", waitDefaultSeconds, "give up after this many seconds")
-		},
-		func(ctx context.Context, _ *cli, api *localapi.Client) (any, func(env), error) {
-			if timeout <= 0 {
-				return nil, nil, usagef("--timeout must be more than 0 seconds")
-			}
-			var list []string
-			for _, t := range strings.Split(tags, ",") {
-				if t = strings.TrimSpace(t); t != "" {
-					list = append(list, t)
-				}
-			}
-			parentGone, stop := watchParent(e.stderr)
-			defer stop()
-			deadline := time.Now().Add(time.Duration(timeout) * time.Second)
-			for {
-				if parentGone() {
-					return nil, say("The process that started this wait has ended. No task was taken."), nil
-				}
-				left := int(time.Until(deadline).Seconds())
-				if left <= 0 {
-					return nil, say("No task came in %d seconds.", timeout), nil
-				}
-				job, err := api.Next(ctx, list, min(waitPollSeconds, left))
-				if err != nil {
-					return nil, nil, err
-				}
-				if job != nil {
-					t := job.Grant.Task
-					return job, say("This node took task %s, attempt %d (%q). Call imece_next to read it and do the work.", t.ID, job.Grant.Attempt, t.Title), nil
-				}
-			}
-		})
-}
-
 func cmdMCP(ctx context.Context, e env, args []string) error {
 	c := newCLI("mcp", e, false)
 	if err := c.parse(args); err != nil {
@@ -248,11 +192,9 @@ func cmdMCP(ctx context.Context, e env, args []string) error {
 	// to start it.
 	srv := mcp.New(localapi.NewClientAt(filepath.Join(dir, localapi.FileName)), version)
 	srv.SetTextsDir(textsDir())
-	// Tell the agent how to wait for work without calling imece_next in a
-	// loop, and how to start the node.
+	// Tell the agent how to start the node.
 	if bin, err := os.Executable(); err == nil {
 		if dir, err = filepath.Abs(dir); err == nil {
-			srv.SetWaitCommand(fmt.Sprintf("%q wait --dir %q", bin, dir))
 			srv.SetStartCommand(fmt.Sprintf("%q node --dir %q", bin, dir))
 			if home, err := os.UserHomeDir(); err == nil {
 				srv.SetAgentFiles(agentFiles(home, bin, dir))

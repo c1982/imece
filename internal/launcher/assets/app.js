@@ -180,7 +180,7 @@
     }
     return h("div", { class: "section" },
       h("p", null, "This machine already belongs to network ", h("code", null, state.network), "."),
-      h("p", { class: "muted" }, "Add a worker: a second node of the same network on this machine. A node never takes the tasks it gives out; an agent connected to the worker takes them, as any other member does."),
+      h("p", { class: "muted" }, "Add a worker: a second node of the same network on this machine. A node never takes the tasks it gives out; the worker takes them, as any other member does, and the agent on the node page does them."),
       field("The worker's name", "workerName", { placeholder: (state.default_name || "") + "-worker" }),
       h("div", { class: "actions" },
         h("button", { class: "primary", disabled: busy, onclick: doAddWorker }, "Add a worker"),
@@ -324,9 +324,7 @@
     }
     box.append(h("div", { class: "actions" }, acts));
     box.append(
-      h("p", { class: "muted" }, "The agent below does the worker's tasks. To do one task yourself in Claude Code instead, run this in the folder the agent works in, then give it /imece-claim."),
-      h("div", { class: "secret mono" }, w.agent),
-      h("div", { class: "actions" }, h("button", { onclick: function () { copy(w.agent); } }, "Copy")),
+      h("p", { class: "muted" }, "The agent below does the worker's tasks."),
       h("p", { class: "muted" }, "Worker folder: ", h("code", null, w.dir)));
     return box;
   }

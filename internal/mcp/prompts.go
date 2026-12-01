@@ -11,20 +11,19 @@ import (
 )
 
 // The texts themselves are Markdown files in prompts/ (see texts.go):
-// instructions.md, the prompts claim.md, todo.md and project.md,
-// agent-task.md for the agent the imece app runs for each task, and the shared
-// steps and rules they include. The app's agent ends a task with a file
-// (agent-finish.md), /imece-claim with the imece tools (claim-finish.md);
-// both say the same about when to submit, block or release.
+// instructions.md, the prompts todo.md and project.md for giving work,
+// agent-task.md for the agent the imece app runs for each task (it ends a
+// task with a file: agent-finish.md), and the shared steps and rules they
+// include. Taking work through MCP is gone: a machine takes work with the
+// app's agent.
 
 // AgentPrompt is the whole prompt of the agent that the imece app runs for one
 // task (see package agentrun): the steps and rules of agent-task.md, then the
-// task as imece_next gives it, without the imece calls: the agent ends the
-// task with a file, and the app keeps the lease.
+// task: the agent ends it with a file, and the app keeps the lease.
 // in is where the task's files are; note, when not empty, is put in before
 // the task; nodeDir is the node folder the agent must keep out of.
 func (t Texts) AgentPrompt(job node.Job, in localapi.InputsResponse, names map[identity.PublicKey]string, nodeDir, note string) string {
-	task := renderJob(job, nameBook(names), false) + "\n" + renderInputs(in, nil, len(job.Grant.Task.Inputs), true)
+	task := renderJob(job, nameBook(names)) + "\n" + renderInputs(in, len(job.Grant.Task.Inputs))
 	if note != "" {
 		note = "\n" + note + "\n"
 	}
@@ -51,11 +50,6 @@ type promptInfo struct {
 }
 
 var prompts = []promptInfo{{
-	Name:        "claim",
-	Title:       "Work one task for the imece network",
-	Description: "Take one task from another member, do it and hand in the result: imece_next, do the work, imece_submit. Then stop.",
-	Arguments:   []promptArg{{Name: "tags", Description: "Comma-separated tags you offer; a task comes to you only if you list every tag it has. Optional."}},
-}, {
 	Name:        "project",
 	Title:       "Run a whole project on the imece network",
 	Description: "Plan a project in waves of independent task cards, give each wave to the network, merge the accepted results into one branch, then start the next wave.",
@@ -78,8 +72,6 @@ func (s *Server) getPrompt(params json.RawMessage) (any, *rpcError) {
 	}
 	var text string
 	switch p.Name {
-	case "claim":
-		text = strings.ReplaceAll(s.texts.text("claim"), "{{TAGS}}", tagsText(p.Arguments["tags"]))
 	case "todo", "project":
 		req := ". Ask me what the work is first."
 		if r := strings.TrimSpace(p.Arguments["request"]); r != "" {
@@ -104,29 +96,8 @@ func (s *Server) getPrompt(params json.RawMessage) (any, *rpcError) {
 	}, nil
 }
 
-// tagList splits a comma-separated tags argument.
-func tagList(arg string) []string {
-	var list []string
-	for _, x := range strings.Split(arg, ",") {
-		if x = strings.TrimSpace(x); x != "" {
-			list = append(list, x)
-		}
-	}
-	return list
-}
-
-// tagsText renders the tags argument of the work prompt.
-func tagsText(arg string) string {
-	list := tagList(arg)
-	if len(list) == 0 {
-		return ""
-	}
-	raw, _ := json.Marshal(list)
-	return " and tags " + string(raw)
-}
-
 // CommandText renders a prompt as a client's own command file ("imece-todo",
-// "imece-claim", "imece-project"), for clients that run a command by a name the user types.
+// "imece-project"), for clients that run a command by a name the user types.
 // arg is the client's placeholder for the text after the command, such as
 // $ARGUMENTS; empty means the client adds that text after the prompt itself.
 func (t Texts) CommandText(name, arg string) (string, bool) {
@@ -135,8 +106,6 @@ func (t Texts) CommandText(name, arg string) (string, bool) {
 		given = `"` + arg + `"`
 	}
 	switch name {
-	case "claim":
-		return strings.ReplaceAll(t.text("claim"), "{{TAGS}}", ". If "+given+" is a comma-separated list of tags, pass them as tags"), true
 	case "todo", "project":
 		req := ". The work is " + given + "; if it is empty, ask me what the work is first."
 		if arg != "" {

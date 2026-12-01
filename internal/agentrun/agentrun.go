@@ -1,6 +1,6 @@
 // Package agentrun does the tasks a node takes with an agent, one task after
 // another, and costs no model turn while it waits. The loop is code, not a
-// prompt: it waits for a task in the node (imece_next's long poll), fetches
+// prompt: it waits for a task in the node (a long poll of the local API), fetches
 // the task's files, starts a coding agent (an Agent: Claude Code now) with the
 // task in its prompt, renews the lease while the agent works, and hands the
 // task back itself: the agent ends a task by writing ResultFile in the work
@@ -299,7 +299,7 @@ const retryNote = "Note: an earlier run of the agent for this task did not end i
 	"Its work can be in the work directory: look at it first, then finish the task."
 
 // work does one task: at most two agent runs, then the task must be handed
-// back. An error stops the loop: the node holds the task, and imece_next would
+// back. An error stops the loop: the node holds the task, and the next ask would
 // give the same task again at once.
 func (r *Runner) work(ctx context.Context, o Options, api *localapi.Client, ag Agent, bin string, env []string, job node.Job) error {
 	t := job.Grant.Task

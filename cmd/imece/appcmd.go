@@ -112,7 +112,6 @@ func appMCP(dir func() string) http.Handler {
 		srv.SetTextsDir(textsDir())
 		if bin, err := os.Executable(); err == nil {
 			if abs, err := filepath.Abs(dir()); err == nil {
-				srv.SetWaitCommand(fmt.Sprintf("%q wait --dir %q", bin, abs))
 				if home, err := os.UserHomeDir(); err == nil {
 					srv.SetAgentFiles(agentFiles(home, bin, abs))
 				}

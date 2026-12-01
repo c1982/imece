@@ -53,10 +53,9 @@ func init() {
 		"inputs":   {"download the inputs of a job you took", "<owner> <task>", cmdInputs},
 		"submit":   {"hand in the result of a job you took", "<owner> <task> --summary TEXT [--file path[:name]]... [--repo WORKREPO [--base COMMIT]]", cmdSubmit},
 		"app":      {"run the web page (setup, dashboard, secret) and the node it starts; opens in the browser; also the service the installer sets up", "[--no-open] [--start] [--attach] [--port 7810] [--local-port 7811]", cmdApp},
-		"wait":     {"wait for a task without an agent: ends when this node has taken one", "[--tags a,b] [--timeout SECONDS (default 1800)]", cmdWait},
 		"mcp":      {"run the MCP server on stdio (for an agent)", "", cmdMCP},
 		"prompts":  {"list the texts imece gives an agent, or copy built-in ones to ~/.imece/prompts to change them", "[NAME...]", cmdPrompts},
-		"agent":    {"add the /imece-todo, /imece-project and /imece-claim commands to an agent", "<claude|cursor|codex>", cmdAgent},
+		"agent":    {"add the /imece-todo and /imece-project commands to an agent", "<claude|cursor|codex>", cmdAgent},
 	}
 }
 

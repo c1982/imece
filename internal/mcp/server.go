@@ -47,9 +47,6 @@ type Server struct {
 	api     *localapi.Client
 	version string
 	tools   []tool
-	// waitCmd is the shell command that waits for work without model turns;
-	// empty if unknown.
-	waitCmd string
 	// startCmd is the shell command that starts the node; empty if unknown.
 	startCmd string
 	// notRunning, if set, is what a tool says when the node is down, in place
@@ -77,10 +74,6 @@ func New(api *localapi.Client, version string) *Server {
 	s.tools = s.registry()
 	return s
 }
-
-// SetWaitCommand sets the shell command (imece wait ...) that imece_next tells
-// an agent to run when no task is open, instead of calling imece_next again.
-func (s *Server) SetWaitCommand(cmd string) { s.waitCmd = cmd }
 
 // SetStartCommand sets the shell command (imece node ...) that a tool's error
 // tells an agent to run when the node is not running.
@@ -114,7 +107,7 @@ type response struct {
 }
 
 // Serve reads requests from r and writes answers to w until r ends or ctx is
-// cancelled. Requests run concurrently, since imece_next may wait for a long
+// cancelled. Requests run concurrently, since imece_results may wait for a long
 // time while the client pings or cancels.
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	ctx, stop := context.WithCancel(ctx)

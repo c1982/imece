@@ -263,7 +263,7 @@ var resultsPoll = time.Second
 
 // results lists what waits for the owner: submitted results, stale ones and
 // blocked tasks with their questions. With wait_seconds it holds the call
-// until one of those appears, as imece_next does for a worker. An item given
+// until one of those appears. An item given
 // in full by an earlier call is not given again (unless all is set): it is
 // named in one line, and it does not end a wait.
 func (s *Server) results(ctx context.Context, a resultsArgs) (string, error) {

@@ -11,9 +11,8 @@ import (
 )
 
 // The texts imece gives an agent (the server's instructions, the prompts and
-// the commands imece agent writes, the prompt of the app's agent, the
-// answer of imece_next when no task is open) are Markdown files in prompts/,
-// built into the binary. A file of the same name in Texts.Dir replaces one,
+// the commands imece agent writes, the prompt of the app's agent) are
+// Markdown files in prompts/, built into the binary. A file of the same name in Texts.Dir replaces one,
 // so a user can change what imece tells an agent without a new build.
 //
 // A file can hold another with {{> name}} (name without .md); the shared

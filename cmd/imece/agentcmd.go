@@ -36,12 +36,12 @@ var agentClients = map[string]agentClient{
 var agentCommands = []struct{ name, prompt, desc, hint string }{
 	{"imece-todo", "todo", "Give work to the imece network: cut it into task cards, post them, check what comes back.", "<the work, in your words>"},
 	{"imece-project", "project", "Run a whole project on the imece network: plan it in waves of task cards, give each wave out, merge the results.", "<the project, in your words>"},
-	{"imece-claim", "claim", "Work for the imece network: take one task from another member, do it, then stop.", "[tags, comma-separated]"},
 }
 
 // retiredCommands are names earlier versions wrote; imece agent removes them
-// when it wrote them. imece-claim-loop gave way to the agent of the imece app.
-var retiredCommands = []string{"imece-give", "imece-work", "imece-claim-loop"}
+// when it wrote them. imece-claim-loop and imece-claim gave way to the agent
+// of the imece app: a machine takes work with it, not through MCP.
+var retiredCommands = []string{"imece-give", "imece-work", "imece-claim-loop", "imece-claim"}
 
 // retiredBrief is the file in the node directory where earlier versions kept
 // the brief of a claim-loop subagent; imece agent removes it.
@@ -148,6 +148,6 @@ func cmdAgent(_ context.Context, e env, args []string) error {
 	if n := len(calls); n > 1 {
 		list = strings.Join(calls[:n-1], ", ") + " and " + calls[n-1]
 	}
-	fmt.Fprintf(e.stdout, "\nThen, in the agent: %s.\nFor one task after another, start the agent in the imece app (imece app).\n", list)
+	fmt.Fprintf(e.stdout, "\nThen, in the agent: %s.\nTo take work on this machine, start the agent in the imece app (imece app); it needs no MCP.\n", list)
 	return nil
 }
