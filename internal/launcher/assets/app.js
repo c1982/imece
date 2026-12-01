@@ -68,7 +68,7 @@
   let state = null;
   let shownSecret = "";   // not empty while the secret is on screen
   let busy = false;
-  const drafts = { name: "", port: "", secret: "", newSecret: "", workerName: "" };
+  const drafts = { name: "", port: "", secret: "", newSecret: "", workerName: "", agentTags: null, agentClaude: null };
 
   async function act(fn) {
     if (busy) return;
@@ -266,6 +266,7 @@
     kids.push(h("div", { class: "actions" }, acts));
 
     kids.push(workerSection());
+    kids.push(agentSection());
 
     const sec = h("div", { class: "section" }, h("h2", null, "Add a member"),
       h("p", { class: "muted" }, "Whoever holds the network's secret is a member. Give it to a new member over a channel you trust."));
@@ -322,11 +323,111 @@
     }
     box.append(h("div", { class: "actions" }, acts));
     box.append(
-      h("p", { class: "muted" }, "Connect a Claude Code agent to the worker: run this in the folder the agent works in, then start the agent there and give it /imece-claim-loop."),
+      h("p", { class: "muted" }, "The agent below does the worker's tasks. To do one task yourself in Claude Code instead, run this in the folder the agent works in, then give it /imece-claim."),
       h("div", { class: "secret mono" }, w.agent),
       h("div", { class: "actions" }, h("button", { onclick: function () { copy(w.agent); } }, "Copy")),
       h("p", { class: "muted" }, "Worker folder: ", h("code", null, w.dir)));
     return box;
+  }
+
+  // ---------- the agent ----------
+
+  // The log of the agent: kept between renders, so a render does not lose
+  // what was shown or where the user scrolled.
+  const agentLog = { seq: 0, box: null, follow: true, count: 0 };
+  const LOG_MAX = 5000;
+
+  function logBox() {
+    if (!agentLog.box) {
+      agentLog.box = h("div", { class: "log mono", role: "log", "aria-live": "off" });
+      agentLog.box.addEventListener("scroll", function () {
+        const b = agentLog.box;
+        agentLog.follow = b.scrollHeight - b.scrollTop - b.clientHeight < 24;
+      });
+    }
+    return agentLog.box;
+  }
+
+  function clock(ms) {
+    const d = new Date(ms);
+    return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return String(n).padStart(2, "0"); }).join(":");
+  }
+
+  function addEntries(entries) {
+    const box = logBox();
+    for (const e of entries) {
+      agentLog.seq = Math.max(agentLog.seq, e.seq);
+      box.append(h("div", { class: "entry k-" + e.kind },
+        h("span", { class: "t" }, clock(e.time)),
+        e.task ? h("span", { class: "task" }, e.task.slice(0, 8)) : null,
+        h("span", { class: "kind" }, e.kind),
+        h("span", { class: "text" }, e.text)));
+      agentLog.count++;
+    }
+    while (agentLog.count > LOG_MAX && box.firstChild) { box.firstChild.remove(); agentLog.count--; }
+    if (agentLog.follow) box.scrollTop = box.scrollHeight;
+  }
+
+  function minutes(ms) {
+    const m = Math.floor(ms / 60000);
+    return m < 1 ? "less than a minute" : m === 1 ? "1 minute" : m + " minutes";
+  }
+
+  function agentSection() {
+    const a = state.agent;
+    const box = h("div", { class: "section" }, h("h2", null, "Agent"));
+    if (!a) return box;
+    if (drafts.agentTags === null) drafts.agentTags = a.tags_setting || "";
+    if (drafts.agentClaude === null) drafts.agentClaude = a.claude_setting || "";
+    const whose = a.for === "worker" ? "the worker" : "this node";
+    let line;
+    if (a.phase === "working") line = "Working on task " + a.task + ": " + a.title + " (" + minutes(Date.now() - a.since) + ", " + a.tool_calls + " tool calls)";
+    else if (a.phase === "waiting") line = "Waiting for a task for " + whose + ". No model runs while it waits.";
+    else line = "The agent is stopped.";
+    box.append(h("div", { class: "status" },
+      h("span", { class: "dot " + (a.phase === "working" ? "ok" : a.phase === "waiting" ? "wait" : "") }),
+      h("span", null, line)));
+    if (a.phase !== "stopped" && a.done) box.append(h("p", { class: "muted" }, "Tasks handed back since the start: " + a.done));
+    if (a.last_error && a.phase === "stopped") box.append(h("p", { class: "note" }, a.last_error));
+    const acts = [];
+    if (a.phase === "stopped") {
+      box.append(
+        h("p", { class: "muted" }, "The agent does the tasks that " + whose + " takes, one after another. For each task it starts Claude Code in the task's folder, with the task in its prompt and every permission: a member of the network can have it run any command on this machine."),
+        field("Tags this machine offers (comma-separated, optional)", "agentTags", { placeholder: "go, docs" }),
+        field("The claude command (optional)", "agentClaude", { placeholder: "found on the PATH" }));
+      if (!a.node_up) box.append(h("p", { class: "note" }, "Start " + whose + " first."));
+      acts.push(h("button", { class: "primary", disabled: busy || !a.node_up, onclick: doAgentStart }, "Start the agent"));
+    } else {
+      acts.push(h("button", { class: "danger", disabled: busy, onclick: doAgentStop }, "Stop the agent"));
+      if (a.tags && a.tags.length) box.append(h("p", { class: "muted" }, "Tags: " + a.tags.join(", ")));
+      box.append(h("p", { class: "muted" }, "Claude Code: ", h("code", null, a.claude)));
+    }
+    box.append(h("div", { class: "actions" }, acts));
+    const lb = logBox();
+    box.append(h("h3", null, "Log"),
+      agentLog.count ? lb : h("p", { class: "muted" }, "Nothing yet."),
+      agentLog.count ? h("p", { class: "muted small" }, "The full output of each run is in ", h("code", null, (a.dir || "") + "/agent-logs"), ".") : null);
+    return box;
+  }
+
+  function doAgentStart() {
+    return act(async function () {
+      await api("POST", "/agent/start", { tags: drafts.agentTags || "", claude: drafts.agentClaude || "" });
+      await pollLog();
+    });
+  }
+  function doAgentStop() { return act(async function () { await api("POST", "/agent/stop"); await pollLog(); }); }
+
+  let polling = false;
+  async function pollLog() {
+    if (polling || !token) return;
+    polling = true;
+    try {
+      const r = await api("GET", "/agent/log?after=" + agentLog.seq);
+      if (r.entries && r.entries.length) addEntries(r.entries);
+      if (state && r.agent) state.agent = r.agent;
+    } catch (e) { /* the page's own refresh reports errors */ }
+    polling = false;
   }
 
   function doWorkerStart() { return act(async function () { await api("POST", "/worker/start"); }); }
@@ -366,6 +467,8 @@
   }
 
   function render() {
+    const lb = agentLog.box;
+    const top = lb ? lb.scrollTop : 0;
     const app = document.getElementById("app");
     const main = h("main");
     const v = view();
@@ -381,6 +484,7 @@
       main.append(...home());
     }
     app.replaceChildren(menu(), main);
+    if (lb && lb.isConnected) lb.scrollTop = agentLog.follow ? lb.scrollHeight : top;
   }
 
   loadToken();
@@ -388,9 +492,18 @@
   refresh();
   // Poll for a node that stopped or started elsewhere, but never while the
   // user is typing: a render would take the focus away.
-  setInterval(function () {
+  function typing() {
     const a = document.activeElement;
-    const typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
-    if (!busy && !typing && document.visibilityState === "visible") refresh();
+    return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
+  }
+  setInterval(function () {
+    if (!busy && !typing() && document.visibilityState === "visible") refresh();
   }, 5000);
+  // The agent's log comes often; the status line follows it.
+  setInterval(async function () {
+    if (document.visibilityState !== "visible" || !state || !state.agent) return;
+    const before = JSON.stringify(state.agent);
+    await pollLog();
+    if (!busy && !typing() && JSON.stringify(state.agent) !== before) render();
+  }, 1500);
 })();

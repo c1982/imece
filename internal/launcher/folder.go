@@ -35,6 +35,10 @@ func (s *Server) handleDir(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, dir+" is a file, not a folder")
 		return
 	}
+	if s.agent.Running() {
+		writeError(w, http.StatusConflict, "stop the agent before you choose another folder")
+		return
+	}
 	s.mu.Lock()
 	if s.cancel != nil || s.wCancel != nil {
 		s.mu.Unlock()

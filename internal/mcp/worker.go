@@ -32,7 +32,7 @@ func (s *Server) next(ctx context.Context, a nextArgs) (string, error) {
 	if job == nil {
 		return stale + s.idleText(a), nil
 	}
-	text := stale + renderJob(*job, s.names(ctx))
+	text := stale + renderJob(*job, s.names(ctx), true)
 	// Every task gets its work directory, also one with no inputs: without
 	// it an agent writes its scratch files where its session runs, which is
 	// often its user's own project.

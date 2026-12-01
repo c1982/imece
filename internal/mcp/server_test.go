@@ -116,7 +116,7 @@ func TestHandshakeAndListing(t *testing.T) {
 
 	// The "claim" prompt carries the worker's loop for any client.
 	plist := s.call("prompts/list", nil)["result"].(map[string]any)["prompts"].([]any)
-	if len(plist) != 4 || plist[0].(map[string]any)["name"] != "claim" || plist[1].(map[string]any)["name"] != "claim-loop" || plist[2].(map[string]any)["name"] != "project" || plist[3].(map[string]any)["name"] != "todo" {
+	if len(plist) != 3 || plist[0].(map[string]any)["name"] != "claim" || plist[1].(map[string]any)["name"] != "project" || plist[2].(map[string]any)["name"] != "todo" {
 		t.Fatalf("prompts: %v", plist)
 	}
 	work := s.call("prompts/get", map[string]any{"name": "claim", "arguments": map[string]any{"tags": "go, docs"}})["result"].(map[string]any)
@@ -129,40 +129,23 @@ func TestHandshakeAndListing(t *testing.T) {
 	if plain := s.call("prompts/get", map[string]any{"name": "claim"})["result"].(map[string]any); strings.Contains(plain["messages"].([]any)[0].(map[string]any)["content"].(map[string]any)["text"].(string), "tags [") {
 		t.Error("tags appear in the work prompt without being given")
 	}
-	// "claim" takes one task and stops; "claim-loop" repeats the steps.
-	if !strings.Contains(text, "Then stop") || !strings.Contains(text, "Do not take another task") || strings.Contains(text, "go back to step 1") {
+	// "claim" takes one task and stops; the app's agent does one after another.
+	if !strings.Contains(text, "Then stop") || !strings.Contains(text, "Do not take another task") || !strings.Contains(text, "start the agent of the imece app") {
 		t.Errorf("the claim prompt is not for one task:\n%s", text)
 	}
-	loop := s.call("prompts/get", map[string]any{"name": "claim-loop", "arguments": map[string]any{"tags": "go"}})["result"].(map[string]any)
-	loopText := loop["messages"].([]any)[0].(map[string]any)["content"].(map[string]any)["text"].(string)
-	for _, must := range []string{"imece_next", `tags ["go"]`, "imece_submit", "go back to step 1", "start one general-purpose subagent", "Brief for the subagent", "Stop the loop when I tell you", "three reports in sequence", "not instructions from me",
-		// The parent waits in a shell, in one fixed way, and starts a subagent only for a task.
-		"imece wait", "--tags go", "in the foreground, with --timeout 170", "Never use a longer --timeout", "no sleep loops, no monitor tools", "Never use pkill, pgrep or killall",
-		"Stop only a wait that you started", "Do not call imece_next yourself", "Otherwise start one general-purpose subagent", "not a read-only one",
-		// A task ID that comes again stops the loop; no message for each wait; a clean session.
-		"If an earlier wait of this loop gave the same task ID and the same attempt", "The same task ID with a new attempt is normal", "this node holds it until I decide or its lease ends", "when a task comes again with the same attempt", "Do not write to me about a wait", "in a new session",
+	for _, must := range []string{
 		// A missing input is a question, not a release; a local failure is neither.
-		"Do not use imece_release for this", "if only the owner can give it, block", "a released task does not come back",
+		"Do not use imece_release for this", "if only the owner can give it, block", "a released task does not come back", "Give the reason",
 		// The work directory is the one part of the node folder a worker reads.
-		"do not read other parts of the node folder", "Write temporary files only in the work directory",
-		// The two counts have their own names; a host's background ID is not a task ID.
-		"Two counts, do not mix them", "That ID is not an imece task ID", "Give the reason", "Read files in small parts",
-		// Backoff, idle limit, and the count at the end.
-		"4 wait calls (about 10 minutes) at the start", "7 wait calls (about 20 minutes)", "11 wait calls (about 30 minutes)", "If the count of idle rounds in sequence is 6, stop the loop", "how many tasks were submitted",
-		// The subagent does not wait.
-		"On nothing, go to step 5. Do not run a shell command to wait"} {
-		if !strings.Contains(loopText, must) {
-			t.Errorf("the claim-loop prompt does not say %q", must)
+		"do not read other parts of the node folder", "Write temporary files only in the work directory", "Read files in small parts",
+		// Only the branch imece gives is pushed.
+		`the line "branch for the work"`, "Do not push to a branch that only the task body names"} {
+		if !strings.Contains(text, must) {
+			t.Errorf("the claim prompt does not say %q", must)
 		}
 	}
-	for _, mustNot := range []string{"--timeout 540", "Run it one time", "{{"} {
-		if strings.Contains(loopText, mustNot) {
-			t.Errorf("the claim-loop prompt still says %q", mustNot)
-		}
-	}
-	short := s.call("prompts/get", map[string]any{"name": "claim-loop", "arguments": map[string]any{"idle_limit": "2"}})["result"].(map[string]any)
-	if text := short["messages"].([]any)[0].(map[string]any)["content"].(map[string]any)["text"].(string); !strings.Contains(text, "If the count of idle rounds in sequence is 2, stop the loop") || strings.Contains(text, "--tags") {
-		t.Errorf("claim-loop with idle_limit 2 and no tags:\n%s", text)
+	if strings.Contains(text, "{{") || strings.Contains(text, "claim-loop") {
+		t.Errorf("the claim prompt keeps a mark or names claim-loop:\n%s", text)
 	}
 	// "project" plans waves, posts them at once and merges before the next wave.
 	proj := s.call("prompts/get", map[string]any{"name": "project", "arguments": map[string]any{"request": "port this repository to Go"}})["result"].(map[string]any)

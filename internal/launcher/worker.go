@@ -176,7 +176,7 @@ func (s *Server) handleWorkerStart(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleWorkerStop(w http.ResponseWriter, _ *http.Request) {
-	if !s.stopWorker() {
+	if !s.stopAgentFor(WorkerDir(s.nodeDir())) || !s.stopWorker() {
 		writeError(w, http.StatusGatewayTimeout, "the worker is still shutting down")
 		return
 	}

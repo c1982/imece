@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// AgentMark starts the first line of a file that imece agent wrote (commands
-// and the claim-loop brief); only such files are replaced. Older versions
+// AgentMark starts the first line of a file that imece agent wrote (its
+// commands); only such files are replaced. Older versions
 // wrote it with " -->" right after it and no texts version.
 const AgentMark = "<!-- written by `imece agent`; it rewrites this file"
 
@@ -24,14 +24,12 @@ func (t Texts) AgentMarkLine() string { return AgentMark + "; texts " + t.TextsV
 // Dir.
 func (t Texts) TextsVersion() string {
 	h := sha256.New()
-	loop := LoopOptions{WaitCmd: "WAIT", BriefFile: "BRIEF", IdleLimit: DefaultIdleLimit}
-	for _, name := range []string{"todo", "project", "claim", "claim-loop"} {
+	for _, name := range []string{"todo", "project", "claim"} {
 		for _, arg := range []string{"ARG", ""} { // clients with and without a placeholder
-			text, _ := t.CommandText(name, arg, loop)
+			text, _ := t.CommandText(name, arg)
 			h.Write([]byte(text))
 		}
 	}
-	h.Write([]byte(t.BriefText()))
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 

@@ -30,7 +30,9 @@ import (
 	"sync"
 	"time"
 
+	"imece/internal/agentrun"
 	"imece/internal/localapi"
+	"imece/internal/mcp"
 	"imece/internal/node"
 	"imece/internal/p2p"
 )
@@ -68,6 +70,12 @@ type Options struct {
 
 	// RecentFile remembers the node folders the page was pointed at (JSON); empty keeps none.
 	RecentFile string
+
+	// Bin is the imece program, which the agent starts as its MCP server
+	// (agent.go); empty means the page cannot start the agent.
+	Bin string
+	// Texts gives the agent's prompt.
+	Texts mcp.Texts
 }
 
 // Server is the launcher.
@@ -89,6 +97,9 @@ type Server struct {
 	wCancel context.CancelFunc
 	wDone   chan struct{}
 	wErr    string
+
+	// the agent (agent.go)
+	agent *agentrun.Runner
 }
 
 // New binds 127.0.0.1 on opt.Port, or on a free port when that is 0 or taken,
@@ -115,6 +126,7 @@ func New(opt Options) (*Server, error) {
 	s := &Server{
 		opt: opt, dir: opt.Dir, ln: ln, token: hex.EncodeToString(raw[:]),
 		hosts: map[string]bool{addr: true, "localhost:" + p: true},
+		agent: agentrun.New(),
 	}
 	if opt.MCP != nil {
 		if s.mcpToken, err = MCPToken(opt.Dir); err != nil {
@@ -139,6 +151,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
+		s.stopAgent()
 		var wg sync.WaitGroup
 		wg.Add(1)
 		go func() { defer wg.Done(); s.stopWorker() }()
@@ -175,6 +188,10 @@ func (s *Server) handler() http.Handler {
 		"POST /worker/start":  s.handleWorkerStart,
 		"POST /worker/stop":   s.handleWorkerStop,
 		"POST /worker/delete": s.handleWorkerDelete,
+
+		"POST /agent/start": s.handleAgentStart,
+		"POST /agent/stop":  s.handleAgentStop,
+		"GET /agent/log":    s.handleAgentLog,
 	}
 	// The node's local API, for the dashboard. Its handlers limit their own
 	// bodies (up to 4 MB), so no 64 KB cap here.
@@ -287,6 +304,7 @@ type State struct {
 	DefaultName string       `json:"default_name,omitempty"`
 	Recent      []string     `json:"recent,omitempty"` // node folders chosen before, newest first
 	Worker      *WorkerState `json:"worker,omitempty"` // the second node of this machine, if there is one
+	Agent       *AgentState  `json:"agent,omitempty"`  // the agent that does the tasks; nil with no network
 }
 
 func (s *Server) state() State {
@@ -303,6 +321,7 @@ func (s *Server) state() State {
 	st.Elsewhere = !st.Running && node.Running(dir)
 	st.Dashboard = st.Running
 	st.Worker = s.workerState()
+	st.Agent = s.agentState()
 	return st
 }
 
@@ -487,7 +506,7 @@ func (s *Server) stopNode() bool {
 }
 
 func (s *Server) handleStop(w http.ResponseWriter, _ *http.Request) {
-	if !s.stopNode() {
+	if !s.stopAgentFor(s.nodeDir()) || !s.stopNode() {
 		writeError(w, http.StatusGatewayTimeout, "the node is still shutting down")
 		return
 	}
@@ -582,8 +601,9 @@ func changeCode(err error) int {
 // ---------- delete the node ----------
 
 // keepOnDelete are the files in the node directory that are not the node's:
-// the launcher's address and the MCP token, which agents are set up with.
-var keepOnDelete = []string{FileName, FileName + ".tmp", MCPTokenFile}
+// the launcher's address, the MCP token, which agents are set up with, and
+// the settings of the app's agent.
+var keepOnDelete = []string{FileName, FileName + ".tmp", MCPTokenFile, agentFile}
 
 // handleDelete deletes the node of this machine: its key, secret, queue and
 // files. The node must be stopped, and the body must name its network, so a

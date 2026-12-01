@@ -1,0 +1,135 @@
+package launcher
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"imece/internal/agentrun"
+	"imece/internal/node"
+)
+
+// The agent: the launcher runs a headless Claude Code for each task that a
+// node of this machine takes (package agentrun), one task after another, and
+// shows what it does. It works for the worker when the machine has one (a
+// node never takes the tasks it gives out), else for the node.
+
+// agentFile keeps, in the node folder, what the page last started the agent
+// with, so that the page can offer it again.
+const agentFile = "agent.json"
+
+type agentSettings struct {
+	Tags   string `json:"tags"`
+	Claude string `json:"claude"`
+}
+
+// AgentState is what the page shows of the agent.
+type AgentState struct {
+	agentrun.Status
+	For    string `json:"for"`     // "worker" or "node": whose tasks it does
+	NodeUp bool   `json:"node_up"` // that node runs, so the agent can start
+	Tags   string `json:"tags_setting"`
+	Claude string `json:"claude_setting"`
+}
+
+// agentTarget is the folder of the node whose tasks the agent does, and its
+// name on the page.
+func (s *Server) agentTarget() (string, string) {
+	if s.workerState() != nil {
+		return WorkerDir(s.nodeDir()), "worker"
+	}
+	return s.nodeDir(), "node"
+}
+
+func (s *Server) agentSettings() agentSettings {
+	var a agentSettings
+	if raw, err := os.ReadFile(filepath.Join(s.nodeDir(), agentFile)); err == nil {
+		_ = json.Unmarshal(raw, &a)
+	}
+	return a
+}
+
+func (s *Server) agentState() *AgentState {
+	if !s.configured() {
+		return nil
+	}
+	dir, who := s.agentTarget()
+	set := s.agentSettings()
+	st := &AgentState{Status: s.agent.Status(), For: who, NodeUp: node.Running(dir), Tags: set.Tags, Claude: set.Claude}
+	if st.Phase == agentrun.PhaseStopped {
+		st.Dir = dir
+	}
+	return st
+}
+
+func (s *Server) handleAgentStart(w http.ResponseWriter, r *http.Request) {
+	var b agentSettings
+	if err := decode(r, &b); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !s.configured() {
+		writeError(w, http.StatusConflict, "make a network or join one first")
+		return
+	}
+	if s.opt.Bin == "" {
+		writeError(w, http.StatusInternalServerError, "this imece cannot find its own program file")
+		return
+	}
+	dir, who := s.agentTarget()
+	if !node.Running(dir) {
+		writeError(w, http.StatusConflict, "start the "+who+" first: the agent does its tasks")
+		return
+	}
+	b.Tags, b.Claude = strings.TrimSpace(b.Tags), strings.TrimSpace(b.Claude)
+	var tags []string
+	for _, t := range strings.Split(b.Tags, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			tags = append(tags, t)
+		}
+	}
+	if raw, err := json.Marshal(b); err == nil {
+		_ = os.WriteFile(filepath.Join(s.nodeDir(), agentFile), raw, 0o600)
+	}
+	if err := s.agent.Start(agentrun.Options{Dir: dir, Bin: s.opt.Bin, Claude: b.Claude, Tags: tags, Texts: s.opt.Texts}); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.state())
+}
+
+// stopAgent ends the agent and the task's process; a task in work stays with
+// the node.
+func (s *Server) stopAgent() bool { return s.agent.Stop(stopTimeout) }
+
+// stopAgentFor ends the agent when it does the tasks of the node in dir,
+// which is about to stop.
+func (s *Server) stopAgentFor(dir string) bool {
+	if st := s.agent.Status(); st.Phase != agentrun.PhaseStopped && filepath.Clean(st.Dir) == filepath.Clean(dir) {
+		return s.stopAgent()
+	}
+	return true
+}
+
+func (s *Server) handleAgentStop(w http.ResponseWriter, _ *http.Request) {
+	if !s.stopAgent() {
+		writeError(w, http.StatusGatewayTimeout, "the agent is still stopping")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.state())
+}
+
+// handleAgentLog gives the log entries after the sequence number "after",
+// and the agent's state.
+func (s *Server) handleAgentLog(w http.ResponseWriter, r *http.Request) {
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entries": s.agent.Log(after, 1000),
+		"agent":   s.agentState(),
+		"now":     time.Now().UnixMilli(),
+	})
+}
