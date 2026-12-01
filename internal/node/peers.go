@@ -14,6 +14,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
+	manet "github.com/multiformats/go-multiaddr/net"
 
 	"imece/internal/identity"
 	"imece/internal/p2p"
@@ -26,6 +27,7 @@ const (
 	maxHints        = 256 // peers known only from others' word
 	maxHintsPerCall = 64
 	maxAddrs        = 16
+	maxLANAddrs     = 8 // of maxAddrs, kept for LAN addresses so public and relay ones cannot crowd them out
 )
 
 // Peer is another member this node knows: one that proved the network's
@@ -119,7 +121,7 @@ func (n *Node) sawPeer(key identity.PublicKey, problem string) {
 }
 
 // knownAddrs are the addresses to try for a peer: what it told us itself
-// (stored) and what other members said (hints).
+// (stored), what other members said (hints) and what mDNS found on the LAN.
 func (n *Node) knownAddrs(pid peer.ID) []ma.Multiaddr {
 	var texts []string
 	if key, err := p2p.KeyOf(pid); err == nil {
@@ -130,6 +132,7 @@ func (n *Node) knownAddrs(pid peer.ID) []ma.Multiaddr {
 	}
 	n.mu.Lock()
 	texts = append(texts, n.hints[pid]...)
+	texts = append(texts, n.lan[pid]...)
 	n.mu.Unlock()
 	var out []ma.Multiaddr
 	for _, t := range texts {
@@ -263,27 +266,66 @@ func (n *Node) reconnect(ctx context.Context) {
 	}
 }
 
-// ownAddrs are the addresses this node tells members: its public ones and,
-// for members on the same LAN, the local ones.
+// ownAddrs are the addresses this node tells members: for members on the
+// same LAN, the local ones, then its public and relay ones. The local ones
+// come first: a node behind NAT has many relay addresses, and they would
+// otherwise fill the list and leave a member on the LAN only a relay.
 func (n *Node) ownAddrs() []string {
 	h := n.net.Host
+	ia, _ := h.Network().InterfaceListenAddresses()
+	return pickAddrs(ia, h.Addrs())
+}
+
+// pickAddrs is ownAddrs without the host: up to maxLANAddrs LAN addresses
+// from iface, then public and relay ones until maxAddrs.
+func pickAddrs(iface, public []ma.Multiaddr) []string {
 	var out []string
-	add := func(as []ma.Multiaddr) {
+	add := func(as []ma.Multiaddr, limit int) {
 		for _, a := range as {
 			s := a.String()
 			if strings.HasPrefix(s, "/p2p-circuit") { // a relay address without its relay: no use to anyone
 				continue
 			}
-			if !slices.Contains(out, s) && len(out) < maxAddrs {
+			if !slices.Contains(out, s) && len(out) < limit {
 				out = append(out, s)
 			}
 		}
 	}
-	add(h.Addrs())
-	if ia, err := h.Network().InterfaceListenAddresses(); err == nil {
-		add(ia)
+	add(lanAddrs(iface), maxLANAddrs)
+	add(public, maxAddrs)
+	return out
+}
+
+// lanAddrs keeps the addresses another machine on the LAN could dial:
+// not loopback, not link-local, not public (those come from h.Addrs).
+func lanAddrs(as []ma.Multiaddr) []ma.Multiaddr {
+	var out []ma.Multiaddr
+	for _, a := range as {
+		if manet.IsIPLoopback(a) || manet.IsIP6LinkLocal(a) || manet.IsPublicAddr(a) {
+			continue
+		}
+		out = append(out, a)
 	}
 	return out
+}
+
+// sawOnLAN remembers the addresses mDNS found for a peer. mDNS reports a
+// peer once, when it first sees it; without this, a node that loses its
+// connection later (a VPN goes down, a machine sleeps) would try only the
+// addresses the peer told it, and reach a peer on the same LAN through a
+// relay at best.
+func (n *Node) sawOnLAN(ai peer.AddrInfo) {
+	var texts []string
+	for _, a := range ai.Addrs {
+		if len(texts) < maxAddrs {
+			texts = append(texts, a.String())
+		}
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, known := n.lan[ai.ID]; known || len(n.lan) < maxHints {
+		n.lan[ai.ID] = texts
+	}
 }
 
 // memberList is what this node tells a member about itself and the others.
