@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"imece/internal/agentrun"
 	"imece/internal/localapi"
 	"imece/internal/mcp"
 )
@@ -255,9 +254,7 @@ func cmdMCP(ctx context.Context, e env, args []string) error {
 		if dir, err = filepath.Abs(dir); err == nil {
 			srv.SetWaitCommand(fmt.Sprintf("%q wait --dir %q", bin, dir))
 			srv.SetStartCommand(fmt.Sprintf("%q node --dir %q", bin, dir))
-			// The app's agent (agentrun) uses no installed command: a note
-			// that they are out of date would only reach its result.
-			if home, err := os.UserHomeDir(); err == nil && os.Getenv(agentrun.AppAgentEnv) == "" {
+			if home, err := os.UserHomeDir(); err == nil {
 				srv.SetAgentFiles(agentFiles(home, bin, dir))
 			}
 		}

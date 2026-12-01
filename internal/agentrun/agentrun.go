@@ -1,11 +1,13 @@
 // Package agentrun does the tasks a node takes with an agent, one task after
 // another, and costs no model turn while it waits. The loop is code, not a
 // prompt: it waits for a task in the node (imece_next's long poll), fetches
-// the task's files, starts a headless Claude Code (claude -p) in the task's
-// work directory with the task in its prompt and only the imece MCP server,
-// renews the lease while the agent works, and checks that the agent handed
-// the task back (imece_submit, imece_block or imece_release). Each task gets
-// a new agent process, so the context of one task never reaches the next.
+// the task's files, starts a headless Claude Code (claude -p) with the task in
+// its prompt, renews the lease while the agent works, and hands the task back
+// itself: the agent ends a task by writing ResultFile in the work directory
+// (submit, block or release), and needs no imece tool and no MCP server. So
+// any coding agent that can write a file fits, and no tool schemas of imece
+// are sent on every turn. Each task gets a new agent process, so the context
+// of one task never reaches the next.
 //
 // The agent runs with every permission (--dangerously-skip-permissions): a
 // member of the network can have it run any command on this machine. The
@@ -31,8 +33,6 @@ import (
 type Options struct {
 	// Dir is the node folder whose tasks the agent does.
 	Dir string
-	// Bin is the imece binary; the agent's MCP server is `Bin mcp --dir Dir`.
-	Bin string
 	// Claude is the claude command; "" looks for it on the PATH of the
 	// user's login shell and in the usual install folders.
 	Claude string
@@ -133,8 +133,8 @@ func (r *Runner) Running() bool {
 // Start begins the loop for o. It finds the claude command first, so a
 // missing one is an error here and not in the log.
 func (r *Runner) Start(o Options) error {
-	if o.Dir == "" || o.Bin == "" {
-		return errors.New("agentrun: no node folder or imece binary")
+	if o.Dir == "" {
+		return errors.New("agentrun: no node folder")
 	}
 	r.mu.Lock()
 	if r.cancel != nil {
@@ -283,8 +283,9 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-// retryNote goes into the prompt of the second run for a task.
-const retryNote = "Note: an earlier run of the agent for this task ended without imece_submit, imece_block or imece_release. " +
+// retryNote goes into the prompt of the second run for a task, with why the
+// first one did not end the task.
+const retryNote = "Note: an earlier run of the agent for this task did not end it: %s. " +
 	"Its work can be in the work directory: look at it first, then finish the task."
 
 // work does one task: at most two agent runs, then the task must be handed
@@ -314,10 +315,11 @@ func (r *Runner) work(ctx context.Context, o Options, api *localapi.Client, clau
 	}
 	r.add(id, "info", "Work directory: "+in.WorkDir)
 	names := mcp.Names(ctx, api)
+	note := ""
 	for run := 1; run <= 2; run++ {
-		note := ""
-		if run == 2 {
-			note = retryNote
+		// A result file of an earlier attempt or run must not end this one.
+		if err := os.Remove(filepath.Join(in.WorkDir, ResultFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("cannot clear %s: %v", ResultFile, err)
 		}
 		prompt := o.Texts.AgentPrompt(job, in, names, o.Dir, note)
 		res := r.runClaude(ctx, o, api, claude, env, job, in.WorkDir, prompt, run)
@@ -329,16 +331,36 @@ func (r *Runner) work(ctx context.Context, o Options, api *localapi.Client, clau
 		if err != nil {
 			return fmt.Errorf("cannot read the state of task %s: %v", id, err)
 		}
-		if status != node.JobRunning {
+		if status != node.JobRunning { // withdrawn, or given to another worker
 			r.set(func(s *Status) { s.Done++ })
-			r.addf(id, "result", "Task %s is handed back: %s.", id, describe(status))
+			r.addf(id, "result", "Task %s is no longer this node's: %s.", id, describe(status))
 			return nil
 		}
-		why := "the agent ended without imece_submit, imece_block or imece_release"
-		if res.err != "" {
-			why += ": " + res.err
+		why := ""
+		out, err := readResult(in.WorkDir)
+		switch {
+		case err != nil:
+			why = err.Error()
+		case out == nil:
+			why = "it wrote no " + ResultFile
+			if res.err != "" {
+				why += " (" + res.err + ")"
+			}
+		default:
+			r.addf(id, "info", "The agent's result: %s.", out.Action)
+			done, err := handBack(ctx, api, job, in, out, res.effort)
+			if err == nil {
+				r.set(func(s *Status) { s.Done++ })
+				r.addf(id, "result", "Task %s is handed back: %s.", id, done)
+				return nil
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			why = "imece did not take its result: " + err.Error()
 		}
-		r.add(id, "error", why)
+		r.add(id, "error", "The agent did not end the task: "+why)
+		note = fmt.Sprintf(retryNote, why)
 		if run == 1 {
 			r.add(id, "info", "Starting the agent once more for this task.")
 		}

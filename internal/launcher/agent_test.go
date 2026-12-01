@@ -21,7 +21,6 @@ func TestThePageRunsTheAgent(t *testing.T) {
 		t.Skip("the fake claude is a shell script")
 	}
 	f := newFixture(t, nil)
-	f.s.opt.Bin = "/bin/false"
 	if agentOf(f.ok("GET", "/state", nil)) != nil {
 		t.Fatal("an agent shows with no network")
 	}

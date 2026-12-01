@@ -15,6 +15,7 @@ import (
 
 	"imece/internal/localapi"
 	"imece/internal/node"
+	"imece/internal/proto"
 )
 
 // LogDir is the folder in the node folder that keeps the full output of each
@@ -23,11 +24,9 @@ import (
 const LogDir = "agent-logs"
 
 // agentTools are the built-in tools of Claude Code the agent gets: what a
-// code or research task needs. Each tool's schema is sent on every turn, and
-// with the full set Claude Code also defers the imece tools behind a tool
-// search, which costs one more turn. With this set a turn reads about 18k
-// tokens of fixed context instead of about 25k, and the imece tools are there
-// at once.
+// code or research task needs. Each tool's schema is sent on every turn:
+// with this set and no MCP server, a turn reads about 10k tokens of fixed
+// context, where the full set and the imece MCP server took about 25k.
 const agentTools = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite"
 
 // agentSettings turns off a built-in plugin of Claude Code that does not load
@@ -36,9 +35,6 @@ const agentTools = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite"
 // about 7k tokens written for each task instead of about 2k). The agent does
 // not use it (it draws charts).
 const agentSettings = `{"enabledPlugins":{"cc-plugin-easel@builtin":false}}`
-
-// AppAgentEnv is set for the imece MCP server of the app's agent.
-const AppAgentEnv = "IMECE_APP_AGENT"
 
 // HomeDir is the folder in the node folder where every agent starts. Claude
 // Code writes its current directory into the system prompt; with the same
@@ -60,7 +56,8 @@ func sessionName(id, title string) string {
 
 // runResult is how an agent run ended.
 type runResult struct {
-	err string // why the process failed, if it did
+	err    string       // why the process failed, if it did
+	effort proto.Effort // what the run took, as Claude Code reports it
 }
 
 // runClaude runs one headless Claude Code for the task and logs what it does.
@@ -68,11 +65,6 @@ type runResult struct {
 // owner no longer counts the attempt.
 func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client, claude string, env []string, job node.Job, workDir, prompt string, run int) runResult {
 	id := job.Grant.Task.ID
-	cfg, err := mcpConfig(o)
-	if err != nil {
-		return runResult{err: err.Error()}
-	}
-	defer os.Remove(cfg)
 	logs := filepath.Join(o.Dir, LogDir)
 	if err := ensureDir(logs); err != nil {
 		return runResult{err: err.Error()}
@@ -89,6 +81,8 @@ func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client,
 	// --setting-sources "" keeps the user's own settings out (hooks, plugins,
 	// CLAUDE.md): a hook that rewrites commands or sets the reply language
 	// must not change how a task is done. The login (OAuth) still works.
+	// --strict-mcp-config with no --mcp-config: no MCP server at all; the
+	// agent ends a task with a file (ResultFile).
 	home := filepath.Join(o.Dir, HomeDir)
 	if err := ensureDir(home); err != nil {
 		return runResult{err: err.Error()}
@@ -99,7 +93,7 @@ func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client,
 		"--dangerously-skip-permissions",
 		"--setting-sources", "", "--settings", agentSettings,
 		"--tools", agentTools,
-		"--strict-mcp-config", "--mcp-config", cfg,
+		"--strict-mcp-config",
 		"--add-dir", workDir,
 		"--name", name,
 		"--remote-control", name)
@@ -166,7 +160,7 @@ func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client,
 	werr := cmd.Wait()
 	stop()
 	hbWG.Wait()
-	res := runResult{}
+	res := runResult{effort: p.effort}
 	if lost {
 		return res
 	}
@@ -180,29 +174,6 @@ func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client,
 		res.err = p.failure
 	}
 	return res
-}
-
-// mcpConfig writes the agent's MCP configuration: the imece server of this
-// node and nothing else (with --strict-mcp-config, the user's other servers
-// stay out). It holds no secret.
-func mcpConfig(o Options) (string, error) {
-	cfg := map[string]any{"mcpServers": map[string]any{
-		"imece": map[string]any{"command": o.Bin, "args": []string{"mcp", "--dir", o.Dir}, "env": map[string]string{AppAgentEnv: "1"}},
-	}}
-	raw, err := json.Marshal(cfg)
-	if err != nil {
-		return "", err
-	}
-	f, err := os.CreateTemp("", "imece-agent-mcp-*.json")
-	if err != nil {
-		return "", err
-	}
-	if _, err := f.Write(raw); err != nil {
-		f.Close()
-		os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), f.Close()
 }
 
 // tail keeps the last 8 KB written to it.
@@ -277,7 +248,8 @@ type block struct {
 type parser struct {
 	r       *Runner
 	task    string
-	failure string // the error of the result event, if any
+	failure string       // the error of the result event, if any
+	effort  proto.Effort // from the result event
 }
 
 func (p *parser) line(raw []byte) {
@@ -320,6 +292,7 @@ func (p *parser) line(raw []byte) {
 		}
 	case "result":
 		in := ev.Usage.Input + ev.Usage.CacheRead + ev.Usage.CacheCreation
+		p.effort = proto.Effort{Seconds: (ev.DurationMS + 999) / 1000, Tokens: in + ev.Usage.Output}
 		p.r.addf(p.task, "result", "The agent ended after %s, %d turns: %s tokens in (%s from the cache), %s out, $%.2f.",
 			(time.Duration(ev.DurationMS) * time.Millisecond).Round(time.Second), ev.NumTurns,
 			count(in), count(ev.Usage.CacheRead), count(ev.Usage.Output), ev.CostUSD)

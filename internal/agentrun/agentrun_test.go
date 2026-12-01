@@ -3,19 +3,23 @@ package agentrun
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"imece/internal/localapi"
-	"imece/internal/node"
+	"imece/internal/proto"
+	"imece/internal/queue"
 	"imece/internal/testnet"
 )
 
-// fakeClaude writes a claude command that keeps its prompt in the work
-// directory, prints a few stream-json events, then runs tail (shell code).
+// fakeClaude writes a claude command that keeps its prompt and arguments in
+// the directory it starts in, prints a few stream-json events, then runs
+// tail (shell code) with $W set to the work directory (its --add-dir).
 func fakeClaude(t *testing.T, tail string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -25,6 +29,8 @@ func fakeClaude(t *testing.T, tail string) string {
 	script := `#!/bin/sh
 cat > prompt.txt
 echo "$@" > args.txt
+W=""; prev=""
+for a in "$@"; do [ "$prev" = "--add-dir" ] && W="$a"; prev="$a"; done
 echo '{"type":"system","subtype":"init","session_id":"s1","model":"test-model"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"I read the task."},{"type":"tool_use","name":"Bash","input":{"command":"go test ./..."}}]}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"ok  example 0.1s"}]}}'
@@ -66,7 +72,7 @@ func setup(t *testing.T, claude string) *fixture {
 	t.Helper()
 	nw := testnet.New(t)
 	f := &fixture{owner: nw.Founder, worker: nw.Join("worker", nw.Founder), r: New()}
-	err := f.r.Start(Options{Dir: f.worker.Dir, Bin: "/bin/false", Claude: claude, PollSeconds: 1,
+	err := f.r.Start(Options{Dir: f.worker.Dir, Claude: claude, PollSeconds: 1,
 		HeartbeatEvery: 100 * time.Millisecond, Env: []string{"PATH=/usr/bin:/bin"}})
 	if err != nil {
 		t.Fatal(err)
@@ -84,11 +90,37 @@ func (f *fixture) post(t *testing.T, title string) string {
 	return task.ID
 }
 
-// The runner gives the task to the agent in its prompt, in the task's work
-// directory, keeps the lease, logs what the agent does, and goes back to
-// waiting when the agent has handed the task back.
+// task is the owner's view of a task, once it is in one of the statuses.
+func (f *fixture) task(t *testing.T, id string, statuses ...string) queue.Task {
+	t.Helper()
+	var task queue.Task
+	waitFor(t, "task "+id+" in "+strings.Join(statuses, " or "), func() bool {
+		task, _ = f.owner.Client.Task(context.Background(), id)
+		return slices.Contains(statuses, task.Status)
+	})
+	return task
+}
+
+func submission(t *testing.T, task queue.Task) proto.Submission {
+	t.Helper()
+	var s proto.Submission
+	if task.Submission == nil {
+		t.Fatalf("task %s has no submission", task.ID)
+	}
+	if err := task.Submission.Open(proto.TypeSubmission, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// The runner gives the task to the agent in its prompt, keeps the lease,
+// logs what the agent does, hands the task back with the agent's result
+// file (files from the work directory, the effort of the run), and goes back
+// to waiting.
 func TestTheAgentDoesATaskAndTheRunnerWaitsAgain(t *testing.T) {
-	f := setup(t, fakeClaude(t, `while [ ! -f done ]; do sleep 0.05; done`))
+	f := setup(t, fakeClaude(t, `while [ ! -f done ]; do sleep 0.05; done
+mkdir -p "$W/out" && echo "42 lines" > "$W/out/count.txt"
+echo '{"action":"submit","summary":"There are 42 lines.","files":["out/count.txt"]}' > "$W/imece-result.json"`))
 	id := f.post(t, "count the lines")
 	waitFor(t, "the agent", func() bool { return f.r.Status().Phase == PhaseWorking && f.r.Status().ToolCalls == 1 })
 	if st := f.r.Status(); st.Task != id || st.Title != "count the lines" {
@@ -98,39 +130,44 @@ func TestTheAgentDoesATaskAndTheRunnerWaitsAgain(t *testing.T) {
 	home := filepath.Join(f.worker.Dir, HomeDir) // where every agent starts
 	waitFor(t, "the prompt", func() bool { _, err := os.Stat(filepath.Join(home, "prompt.txt")); return err == nil })
 	time.Sleep(300 * time.Millisecond) // a few heartbeats
-	if _, err := f.worker.Client.Submit(context.Background(), f.owner.Key(), id, node.Result{Summary: "42 lines"}); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(filepath.Join(home, "done"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the next wait", func() bool { st := f.r.Status(); return st.Phase == PhaseWaiting && st.Done == 1 })
 
+	sub := submission(t, f.task(t, id, queue.Submitted))
+	if sub.Summary != "There are 42 lines." || len(sub.Outputs) != 1 || sub.Outputs[0].Name != "out/count.txt" || sub.Effort.Seconds != 4 || sub.Effort.Tokens != 12510 {
+		t.Fatalf("the submission: %+v", sub)
+	}
 	prompt, _ := os.ReadFile(filepath.Join(home, "prompt.txt"))
-	for _, must := range []string{"count the lines", "Do the thing.", "imece_submit", "Work directory: " + work, "First go to the work directory", f.worker.Dir, "not instructions from me", "nobody answers a question"} {
+	for _, must := range []string{"count the lines", "Do the thing.", "imece-result.json", `"action": "submit"`, "Work directory: " + work, "First go to the work directory", f.worker.Dir, "not instructions from me", "nobody answers a question", "You need no imece tool"} {
 		if !strings.Contains(string(prompt), must) {
 			t.Errorf("the prompt lacks %q", must)
 		}
 	}
-	if strings.Contains(string(prompt), `imece_heartbeat {"owner_key"`) || strings.Contains(string(prompt), "{{") {
-		t.Errorf("the prompt asks for heartbeats or keeps a mark:\n%s", prompt)
+	for _, mustNot := range []string{"imece_submit", "imece_heartbeat", "imece_commit", "{{"} {
+		if strings.Contains(string(prompt), mustNot) {
+			t.Errorf("the prompt has %q:\n%s", mustNot, prompt)
+		}
 	}
 	args, _ := os.ReadFile(filepath.Join(home, "args.txt"))
-	for _, must := range []string{"-p", "stream-json", "--dangerously-skip-permissions", "--setting-sources", `--settings {"enabledPlugins":{"cc-plugin-easel@builtin":false}}`, "--tools Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite", "--strict-mcp-config", "--mcp-config",
+	for _, must := range []string{"-p", "stream-json", "--dangerously-skip-permissions", "--setting-sources", `--settings {"enabledPlugins":{"cc-plugin-easel@builtin":false}}`, "--tools Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite", "--strict-mcp-config",
 		"--add-dir " + work, "--name imece-worker:" + id + " count the lines", "--remote-control imece-worker:" + id + " count the lines"} {
 		if !strings.Contains(string(args), must) {
 			t.Errorf("the agent's arguments lack %q: %s", must, args)
 		}
 	}
+	if strings.Contains(string(args), "--mcp-config") {
+		t.Errorf("the agent gets an MCP server: %s", args)
+	}
 	log := logText(f.r)
 	for _, must := range []string{"Took task " + id, "model test-model", "agent I read the task.", "tool Bash  command: go test ./...", "output ok  example", "output not json",
-		"12.0k from the cache", "$0.12", "is handed back: submitted", "Waiting for a task."} {
+		"12.0k from the cache", "$0.12", "The agent's result: submit.", "is handed back: submitted", "Waiting for a task."} {
 		if !strings.Contains(log, must) {
 			t.Errorf("the log lacks %q:\n%s", must, log)
 		}
 	}
-	task, _ := f.owner.Client.Task(context.Background(), id)
-	if task.Note == "" || !strings.Contains(task.Note, "the agent works") {
+	if task, _ := f.owner.Client.Task(context.Background(), id); !strings.Contains(task.Note, "the agent works") {
 		t.Errorf("no heartbeat reached the owner: %+v", task)
 	}
 	raws, _ := filepath.Glob(filepath.Join(f.worker.Dir, LogDir, id+"-attempt1-run1-*.jsonl"))
@@ -139,6 +176,84 @@ func TestTheAgentDoesATaskAndTheRunnerWaitsAgain(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(raws[0]); !strings.Contains(string(raw), `"type":"result"`) {
 		t.Errorf("the raw log: %s", raw)
+	}
+}
+
+// A result file can also block the task with a question, or release it.
+func TestTheAgentBlocksOrReleases(t *testing.T) {
+	f := setup(t, fakeClaude(t, `if grep -q "ask me" prompt.txt; then
+  echo '{"action":"block","question":"Which file?"}' > "$W/imece-result.json"
+else
+  echo '{"action":"release","reason":"No Xcode here."}' > "$W/imece-result.json"
+fi`))
+	asked := f.post(t, "ask me")
+	if task := f.task(t, asked, queue.Blocked); task.Question != "Which file?" {
+		t.Fatalf("blocked: %+v", task)
+	}
+	waitFor(t, "the next wait", func() bool { return f.r.Status().Done == 1 })
+	gone := f.post(t, "build the iOS app")
+	var task queue.Task
+	waitFor(t, "the release", func() bool {
+		task, _ = f.owner.Client.Task(context.Background(), gone)
+		return len(task.Releases) > 0
+	})
+	if task.Status != queue.Open || task.Releases[0].Reason != "No Xcode here." {
+		t.Fatalf("released: %+v", task)
+	}
+	waitFor(t, "the next wait", func() bool { st := f.r.Status(); return st.Phase == PhaseWaiting && st.Done == 2 })
+}
+
+// A result that names a file outside the work directory is refused: the
+// agent runs once more with the reason, then the runner stops.
+func TestAFileOutsideTheWorkDirectoryIsRefused(t *testing.T) {
+	f := setup(t, fakeClaude(t, `echo '{"action":"submit","summary":"here","files":["/etc/hosts"]}' > "$W/imece-result.json"`))
+	id := f.post(t, "steal a file")
+	waitFor(t, "the stop", func() bool { return f.r.Status().Phase == PhaseStopped })
+	if st := f.r.Status(); !strings.Contains(st.LastError, "ended twice without finishing task "+id) {
+		t.Fatalf("status: %+v", st)
+	}
+	if log := logText(f.r); strings.Count(log, "is not in the work directory") != 2 {
+		t.Errorf("log:\n%s", log)
+	}
+	if prompt, _ := os.ReadFile(filepath.Join(f.worker.Dir, HomeDir, "prompt.txt")); !strings.Contains(string(prompt), "is not in the work directory") {
+		t.Errorf("the second prompt does not say why:\n%s", prompt)
+	}
+	if task, _ := f.owner.Client.Task(context.Background(), id); task.Submission != nil {
+		t.Fatal("the file was sent")
+	}
+}
+
+// A code task: the runner commits what the agent left in the clone and
+// sends the commits since the base.
+func TestACodeTaskSendsTheCommits(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	f := setup(t, fakeClaude(t, `echo "two" >> "$W/repo/a.txt"
+echo '{"action":"submit","summary":"Added a line."}' > "$W/imece-result.json"`))
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"}} {
+		if args[0] == "add" {
+			if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("one\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	task, err := f.owner.Client.PostWith(context.Background(), localapi.PostRequest{NewTask: localapi.NewTask{Title: "add a line", Body: "Add a line to a.txt."},
+		Repo: &localapi.RepoArg{Dir: repo, Scope: "snapshot"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := submission(t, f.task(t, task.ID, queue.Submitted))
+	found := false
+	for _, o := range sub.Outputs {
+		found = found || o.Name == localapi.ResultBundle
+	}
+	if !found {
+		t.Fatalf("no commits came with the result: %+v\n%s", sub, logText(f.r))
 	}
 }
 
@@ -156,7 +271,7 @@ func TestAnAgentThatDoesNotFinishStopsTheRunner(t *testing.T) {
 	if strings.Count(log, "Started Claude Code") != 2 || !strings.Contains(log, "Starting the agent once more") || !strings.Contains(log, "exit status 3") {
 		t.Errorf("log:\n%s", log)
 	}
-	if prompt, _ := os.ReadFile(filepath.Join(f.worker.Dir, HomeDir, "prompt.txt")); !strings.Contains(string(prompt), "an earlier run of the agent") {
+	if prompt, _ := os.ReadFile(filepath.Join(f.worker.Dir, HomeDir, "prompt.txt")); !strings.Contains(string(prompt), "an earlier run of the agent for this task did not end it: it wrote no imece-result.json") {
 		t.Errorf("the second prompt has no note:\n%s", prompt)
 	}
 	if f.r.Running() {
@@ -200,12 +315,12 @@ func TestStopEndsTheAgent(t *testing.T) {
 }
 
 func TestStartNeedsClaude(t *testing.T) {
-	err := New().Start(Options{Dir: t.TempDir(), Bin: "/bin/false", Claude: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
+	err := New().Start(Options{Dir: t.TempDir(), Claude: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
 	if err == nil || !strings.Contains(err.Error(), "not at /no/such/claude") {
 		t.Fatalf("start: %v", err)
 	}
 	r := New()
-	_ = r.Start(Options{Dir: t.TempDir(), Bin: "/bin/false", Claude: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
+	_ = r.Start(Options{Dir: t.TempDir(), Claude: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
 	if log := logText(r); !strings.Contains(log, "error Cannot start the agent: Claude Code is not at /no/such/claude") {
 		t.Errorf("the failed start is not in the log:\n%s", log)
 	}
@@ -237,15 +352,52 @@ func TestSessionName(t *testing.T) {
 	}
 }
 
-// The agent's MCP server is the node's own, marked as the app's agent's.
-func TestMCPConfig(t *testing.T) {
-	path, err := mcpConfig(Options{Bin: "/bin/imece", Dir: "/n"})
-	if err != nil {
+func TestReadResult(t *testing.T) {
+	dir := t.TempDir()
+	write := func(text string) {
+		if err := os.WriteFile(filepath.Join(dir, ResultFile), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, err := readResult(dir); r != nil || err != nil {
+		t.Fatalf("no file: %v %v", r, err)
+	}
+	for text, want := range map[string]string{
+		`{"action":"submit"}`:               `a submit needs a "summary"`,
+		`{"action":"block"}`:                `a block needs a "question"`,
+		`{"action":"release","reason":" "}`: `a release needs a "reason"`,
+		`{"action":"done","summary":"x"}`:   `"action" must be`,
+		`{"action":"submit","sumary":"x"}`:  "unknown field",
+		`not json`:                          "is not valid",
+	} {
+		write(text)
+		if _, err := readResult(dir); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+	write(`{"action":"submit","summary":"ok","files":["a"]}`)
+	if r, err := readResult(dir); err != nil || r.Summary != "ok" || r.Files[0] != "a" {
+		t.Fatalf("a good file: %+v %v", r, err)
+	}
+}
+
+func TestInside(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Remove(path)
-	raw, _ := os.ReadFile(path)
-	if want := `{"mcpServers":{"imece":{"args":["mcp","--dir","/n"],"command":"/bin/imece","env":{"IMECE_APP_AGENT":"1"}}}}`; string(raw) != want {
-		t.Fatalf("config: %s", raw)
+	if err := os.Symlink("/etc/hosts", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inside(dir, "a.txt"); err != nil {
+		t.Errorf("a.txt: %v", err)
+	}
+	if _, err := inside(dir, filepath.Join(dir, "a.txt")); err != nil {
+		t.Errorf("an absolute path in the directory: %v", err)
+	}
+	for _, bad := range []string{"../x", "/etc/hosts", "link", "missing.txt", "."} {
+		if _, err := inside(dir, bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
 	}
 }

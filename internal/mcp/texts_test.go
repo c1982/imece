@@ -63,11 +63,11 @@ func TestTextsFromDir(t *testing.T) {
 	}
 }
 
-// The app's agent and /imece-claim finish a task in one way: the shared
-// steps reach both, and the agent's prompt holds the task and no heartbeat.
-func TestTheAgentPromptSharesTheFinish(t *testing.T) {
+// The app's agent ends a task with a file (agent-finish.md), so its prompt
+// holds the task and no imece call; /imece-claim keeps its own finish.
+func TestTheAgentPromptEndsWithAFile(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "claim-finish.md"), []byte("4. MY FINISH\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "agent-finish.md"), []byte("4. MY FINISH\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	user := Texts{Dir: dir}
@@ -75,15 +75,22 @@ func TestTheAgentPromptSharesTheFinish(t *testing.T) {
 	in := localapi.InputsResponse{WorkDir: "/w/t1", InputsDir: "/w/t1/inputs"}
 	got := user.AgentPrompt(job, in, nil, "/node", "A NOTE")
 	claim, _ := user.CommandText("claim", "")
-	for _, must := range []string{"MY FINISH", "the title", "the body", "attempt 2", "Work directory: /w/t1", "(/node)", "A NOTE", "imece_submit {"} {
+	for _, must := range []string{"MY FINISH", "the title", "the body", "attempt 2", "Work directory: /w/t1", "(/node)", "A NOTE"} {
 		if !strings.Contains(got, must) {
 			t.Errorf("the agent's prompt lacks %q:\n%s", must, got)
 		}
 	}
-	if !strings.Contains(claim, "MY FINISH") {
-		t.Error("the claim command lacks the shared finish")
+	if strings.Contains(claim, "MY FINISH") || !strings.Contains(claim, "imece_submit") {
+		t.Error("the claim command does not keep its own finish")
 	}
-	if strings.Contains(got, "imece_heartbeat {") || strings.Contains(got, "{{") || strings.Contains(got, "Input files are in") {
-		t.Errorf("the agent's prompt:\n%s", got)
+	for _, mustNot := range []string{"imece_", "{{", "Input files are in", "Calls for this task"} {
+		if strings.Contains(got, mustNot) {
+			t.Errorf("the agent's prompt has %q:\n%s", mustNot, got)
+		}
+	}
+	// A code task: the agent commits with git, and needs no imece_commit.
+	in.RepoDir, in.Base = "/w/t1/repo", "abc"
+	if got := user.AgentPrompt(job, in, nil, "/node", ""); !strings.Contains(got, "commit them with git") || strings.Contains(got, "imece_") {
+		t.Errorf("the agent's prompt for a code task:\n%s", got)
 	}
 }

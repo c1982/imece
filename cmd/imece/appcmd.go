@@ -49,9 +49,7 @@ func cmdApp(ctx context.Context, e env, args []string) error {
 		recent = filepath.Join(home, ".imece", "launcher-recent.json")
 	}
 	fallback := !c.set("local-port")
-	bin, _ := os.Executable() // the agent's MCP server; "" disables the agent
 	srv, err = launcher.New(launcher.Options{
-		Bin:        bin,
 		Texts:      mcp.Texts{Dir: textsDir()},
 		MCP:        appMCP(func() string { return srv.Dir() }),
 		RecentFile: recent,

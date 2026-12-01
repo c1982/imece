@@ -76,10 +76,6 @@ func (s *Server) handleAgentStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "make a network or join one first")
 		return
 	}
-	if s.opt.Bin == "" {
-		writeError(w, http.StatusInternalServerError, "this imece cannot find its own program file")
-		return
-	}
 	dir, who := s.agentTarget()
 	if !node.Running(dir) {
 		s.agent.Note("error", "Cannot start the agent: the "+who+" does not run. Start it first.")
@@ -96,7 +92,7 @@ func (s *Server) handleAgentStart(w http.ResponseWriter, r *http.Request) {
 	if raw, err := json.Marshal(b); err == nil {
 		_ = os.WriteFile(filepath.Join(s.nodeDir(), agentFile), raw, 0o600)
 	}
-	if err := s.agent.Start(agentrun.Options{Dir: dir, Bin: s.opt.Bin, Claude: b.Claude, Tags: tags, Texts: s.opt.Texts}); err != nil {
+	if err := s.agent.Start(agentrun.Options{Dir: dir, Claude: b.Claude, Tags: tags, Texts: s.opt.Texts}); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}

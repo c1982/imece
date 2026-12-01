@@ -183,24 +183,32 @@ machine has one (a node never takes the tasks it gives out), else for the node, 
 The loop is code in the app, not a prompt (package `internal/agentrun`):
 
 1. It waits for a task in the node (the long poll of `imece_next`). No model runs while it waits.
-2. When the node takes a task, it fetches the task's files and starts `claude -p`, with
-   the task in the prompt (`agent-task.md`), `--strict-mcp-config` and only this node's imece MCP server, and
-   `--dangerously-skip-permissions`. `--tools` gives it only the built-in tools a code or research task needs (Bash,
-   Read, Edit, Write, Glob, Grep, WebFetch, WebSearch, TodoWrite): every tool's schema is sent on each turn, so the
-   fixed context of a turn drops from about 25k to about 18k tokens, and the imece tools come at once, with no tool
-   search turn. `--setting-sources ""` keeps your own Claude Code settings out (hooks,
-   plugins, `CLAUDE.md`), so they do not change how a task is done; your login still works. Each task gets a new
-   process: the context of one task never reaches the next. Every agent starts in the same folder,
-   `NODE_DIR/agent-home`, and gets the task's work directory with `--add-dir`: Claude Code writes its current
-   directory into its system prompt, so with one folder for all tasks a new agent reads that prompt from the last
-   one's prompt cache (about 2k tokens written for a task instead of about 5k). The session is named
-   `imece-worker:<task> <title>` and starts with `--remote-control` under that name.
-3. While the agent works, the app renews the lease every 5 minutes; the agent never calls `imece_heartbeat`. When the
-   owner withdraws the task or gives it to another worker, the app ends the agent.
-4. When the agent ends, the app checks that it handed the task back (`imece_submit`, `imece_block` or
-   `imece_release`). If not, it starts the agent once more, with a note to look at the earlier work. If the second run
-   does not finish either, the app stops the agent and shows why; the node holds the task until its lease ends, and the
-   next start takes it first.
+2. When the node takes a task, it fetches the task's files and starts `claude -p`, with the task in the prompt
+   (`agent-task.md`) and `--dangerously-skip-permissions`.
+   - No MCP server (`--strict-mcp-config` and no `--mcp-config`): the agent needs no imece tool. It ends a task by
+     writing `imece-result.json` in the work directory (`agent-finish.md`): `{"action": "submit", "summary": …,
+     "files": [paths in the work directory]}`, `{"action": "block", "question": …}` or `{"action": "release",
+     "reason": …}`. So any coding agent that can write a file fits, and the schemas of the imece tools (about 7.7k
+     tokens) are not sent on every turn.
+   - `--tools` gives it only the built-in tools a code or research task needs (Bash, Read, Edit, Write, Glob, Grep,
+     WebFetch, WebSearch, TodoWrite). With no MCP server, the fixed context of a turn is about 10k tokens; the full
+     tool set with the imece MCP server took about 25k.
+   - `--setting-sources ""` keeps your own Claude Code settings out (hooks, plugins, `CLAUDE.md`), so they do not
+     change how a task is done; your login still works.
+   - Each task gets a new process: the context of one task never reaches the next. Every agent starts in the same
+     folder, `NODE_DIR/agent-home`, and gets the task's work directory with `--add-dir`: Claude Code writes its
+     current directory into its system prompt, so with one folder for all tasks a new agent reads that prompt from the
+     last one's prompt cache.
+   - The session is named `imece-worker:<task> <title>` and starts with `--remote-control` under that name.
+3. While the agent works, the app renews the lease every 5 minutes. When the owner withdraws the task or gives it to
+   another worker, the app ends the agent.
+4. When the agent ends, the app reads `imece-result.json` and hands the task back itself. A submit takes the files
+   the result names, only from the work directory (a path that leads out of it, also through a link, is refused); for
+   a code task the app commits what the agent left uncommitted in the clone and sends the commits since the base. The
+   time and tokens of the run, as Claude Code reports them, go with the result as its effort.
+5. If there is no result file, or imece refuses it, the app starts the agent once more, with the reason and a note
+   to look at the earlier work. If the second run does not end the task either, the app stops the agent and shows why;
+   the node holds the task until its lease ends, and the next start takes it first.
 
 The **Agent log** page (`/agent`, linked from the Node page and from the dashboard) shows the agent's state and a
 live log: the agent's text, each tool call with its telling inputs (the command, the file, the summary), the start of

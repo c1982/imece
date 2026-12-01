@@ -13,16 +13,18 @@ import (
 // The texts themselves are Markdown files in prompts/ (see texts.go):
 // instructions.md, the prompts claim.md, todo.md and project.md,
 // agent-task.md for the agent the imece app runs for each task, and the shared
-// steps and rules they include. claim.md and agent-task.md share
-// claim-finish.md, so a task is finished in one way only.
+// steps and rules they include. The app's agent ends a task with a file
+// (agent-finish.md), /imece-claim with the imece tools (claim-finish.md);
+// both say the same about when to submit, block or release.
 
 // AgentPrompt is the whole prompt of the agent that the imece app runs for one
 // task (see package agentrun): the steps and rules of agent-task.md, then the
-// task as imece_next gives it, without the heartbeat, which the app sends.
+// task as imece_next gives it, without the imece calls: the agent ends the
+// task with a file, and the app keeps the lease.
 // in is where the task's files are; note, when not empty, is put in before
 // the task; nodeDir is the node folder the agent must keep out of.
 func (t Texts) AgentPrompt(job node.Job, in localapi.InputsResponse, names map[identity.PublicKey]string, nodeDir, note string) string {
-	task := renderJob(job, nameBook(names), false) + "\n" + renderInputs(in, nil, len(job.Grant.Task.Inputs))
+	task := renderJob(job, nameBook(names), false) + "\n" + renderInputs(in, nil, len(job.Grant.Task.Inputs), true)
 	if note != "" {
 		note = "\n" + note + "\n"
 	}

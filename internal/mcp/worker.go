@@ -38,7 +38,7 @@ func (s *Server) next(ctx context.Context, a nextArgs) (string, error) {
 	// often its user's own project.
 	if a.FetchInputs == nil || *a.FetchInputs {
 		in, err := s.api.Inputs(ctx, job.Owner, job.Grant.Task.ID)
-		text += "\n" + renderInputs(in, err, len(job.Grant.Task.Inputs))
+		text += "\n" + renderInputs(in, err, len(job.Grant.Task.Inputs), false)
 	}
 	return text, nil
 }

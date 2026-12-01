@@ -71,9 +71,6 @@ type Options struct {
 	// RecentFile remembers the node folders the page was pointed at (JSON); empty keeps none.
 	RecentFile string
 
-	// Bin is the imece program, which the agent starts as its MCP server
-	// (agent.go); empty means the page cannot start the agent.
-	Bin string
 	// Texts gives the agent's prompt.
 	Texts mcp.Texts
 }
