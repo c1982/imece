@@ -165,12 +165,12 @@
     el.acts.replaceChildren.apply(el.acts, acts);
     el.foot.replaceChildren();
     if (agent && agent.dir) el.foot.append("Full output of each run: ", h("code", null, agent.dir + "/agent-logs"));
-    if (agent && agent.claude) el.foot.append(h("span", { class: "muted" }, "  ·  Claude Code: " + agent.claude));
+    if (agent && agent.command) el.foot.append(h("span", { class: "muted" }, "  ·  " + agent.agent + ": " + agent.command));
   }
 
   async function doStart() {
     busy = true; renderStatus();
-    try { await api("POST", "/agent/start", { tags: agent.tags_setting || "", claude: agent.claude_setting || "" }); }
+    try { await api("POST", "/agent/start", { tags: agent.tags_setting || "", agent: agent.agent_setting || "", command: agent.command_setting || "" }); }
     catch (e) { toast(e.message); }
     busy = false;
     await poll();

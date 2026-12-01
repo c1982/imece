@@ -1,215 +1,75 @@
 package agentrun
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
-	"imece/internal/localapi"
-	"imece/internal/node"
 	"imece/internal/proto"
 )
 
-// LogDir is the folder in the node folder that keeps the full output of each
-// agent run (Claude Code's stream-json, one event a line), next to the log
-// the app shows, which has only the start of each text.
-const LogDir = "agent-logs"
+// claudeAgent is Claude Code, headless (claude -p).
+type claudeAgent struct{}
 
-// agentTools are the built-in tools of Claude Code the agent gets: what a
+func (claudeAgent) ID() string   { return "claude" }
+func (claudeAgent) Name() string { return "Claude Code" }
+
+// claudeTools are the built-in tools of Claude Code the agent gets: what a
 // code or research task needs. Each tool's schema is sent on every turn:
 // with this set and no MCP server, a turn reads about 10k tokens of fixed
 // context, where the full set and the imece MCP server took about 25k.
-const agentTools = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite"
+const claudeTools = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite"
 
-// agentSettings turns off a built-in plugin of Claude Code that does not load
-// at the same moment in every run: when it is there in one run and not in the
-// next, the system prompt differs and the prompt cache breaks early (measured:
-// about 7k tokens written for each task instead of about 2k). The agent does
-// not use it (it draws charts).
-const agentSettings = `{"enabledPlugins":{"cc-plugin-easel@builtin":false}}`
+// claudeSettings turns off a built-in plugin of Claude Code that does not
+// load at the same moment in every run: when it is there in one run and not
+// in the next, the system prompt differs and the prompt cache breaks early
+// (measured: about 7k tokens written for each task instead of about 2k). The
+// agent does not use it (it draws charts).
+const claudeSettings = `{"enabledPlugins":{"cc-plugin-easel@builtin":false}}`
 
-// HomeDir is the folder in the node folder where every agent starts. Claude
-// Code writes its current directory into the system prompt; with the same
-// directory for every task, a new agent reads that prompt from the prompt
-// cache of the last one (measured: about 2k tokens written instead of about
-// 5k). The task's work directory comes with --add-dir, and the agent goes
-// there first.
-const HomeDir = "agent-home"
-
-// sessionName is the name of an agent's Claude Code session: imece-worker:,
-// the task and the start of its title (text from another node, on one line).
-func sessionName(id, title string) string {
-	title = strings.Join(strings.Fields(title), " ")
-	if r := []rune(title); len(r) > 60 {
-		title = string(r[:60]) + "…"
+func (claudeAgent) Find(given string, env []string) (string, error) {
+	var usual []string
+	if home, err := os.UserHomeDir(); err == nil {
+		usual = append(usual, filepath.Join(home, ".claude", "local", "claude"), filepath.Join(home, ".local", "bin", "claude"))
 	}
-	return strings.TrimSpace("imece-worker:" + id + " " + title)
+	usual = append(usual, "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+	return findCommand("Claude Code", "claude", given, env, usual)
 }
 
-// runResult is how an agent run ended.
-type runResult struct {
-	err    string       // why the process failed, if it did
-	effort proto.Effort // what the run took, as Claude Code reports it
-}
-
-// runClaude runs one headless Claude Code for the task and logs what it does.
-// It renews the lease while the agent works, and ends the agent when the
-// owner no longer counts the attempt.
-func (r *Runner) runClaude(ctx context.Context, o Options, api *localapi.Client, claude string, env []string, job node.Job, workDir, prompt string, run int) runResult {
-	id := job.Grant.Task.ID
-	logs := filepath.Join(o.Dir, LogDir)
-	if err := ensureDir(logs); err != nil {
-		return runResult{err: err.Error()}
-	}
-	rawPath := filepath.Join(logs, fmt.Sprintf("%s-attempt%d-run%d-%s.jsonl", id, job.Grant.Attempt, run, time.Now().UTC().Format("20060102T150405Z")))
-	raw, err := os.OpenFile(rawPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return runResult{err: err.Error()}
-	}
-	defer raw.Close()
-
-	actx, stop := context.WithCancel(ctx)
-	defer stop()
-	// --setting-sources "" keeps the user's own settings out (hooks, plugins,
-	// CLAUDE.md): a hook that rewrites commands or sets the reply language
-	// must not change how a task is done. The login (OAuth) still works.
-	// --strict-mcp-config with no --mcp-config: no MCP server at all; the
-	// agent ends a task with a file (ResultFile).
-	home := filepath.Join(o.Dir, HomeDir)
-	if err := ensureDir(home); err != nil {
-		return runResult{err: err.Error()}
-	}
-	name := sessionName(id, job.Grant.Task.Title)
-	cmd := exec.CommandContext(actx, claude, "-p",
+// Command starts Claude Code in Run.Home, the same folder for every task:
+// Claude Code writes its current directory into its system prompt, so a new
+// agent reads that prompt from the last one's prompt cache (measured: about
+// 2k tokens written for a task instead of about 5k). The work directory
+// comes with --add-dir, and the prompt sends the agent there.
+//
+//   - --setting-sources "" keeps the user's own settings out (hooks,
+//     plugins, CLAUDE.md): a hook that rewrites commands or sets the reply
+//     language must not change how a task is done. The login still works.
+//   - --strict-mcp-config with no --mcp-config: no MCP server at all; the
+//     agent ends a task with ResultFile.
+//   - --name and --remote-control name the session imece-worker:<task>,
+//     so the user can follow it in claude.ai.
+func (claudeAgent) Command(ctx context.Context, bin string, run Run) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, "-p",
 		"--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions",
-		"--setting-sources", "", "--settings", agentSettings,
-		"--tools", agentTools,
+		"--setting-sources", "", "--settings", claudeSettings,
+		"--tools", claudeTools,
 		"--strict-mcp-config",
-		"--add-dir", workDir,
-		"--name", name,
-		"--remote-control", name)
-	cmd.Dir = home
-	cmd.Env = env
-	cmd.Stdin = strings.NewReader(prompt)
-	setGroup(cmd)
-	cmd.Cancel = func() error { return killGroup(cmd) }
-	cmd.WaitDelay = 10 * time.Second
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return runResult{err: err.Error()}
-	}
-	var stderr tail
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		return runResult{err: "cannot start " + claude + ": " + err.Error()}
-	}
-	r.addf(id, "info", "Started Claude Code (run %d). Full output: %s", run, rawPath)
-
-	// The lease: the runner sends the heartbeat, the agent never does.
-	var lost bool
-	var hbWG sync.WaitGroup
-	hbWG.Add(1)
-	go func() {
-		defer hbWG.Done()
-		every := o.HeartbeatEvery
-		if every <= 0 {
-			every = 5 * time.Minute
-		}
-		tick := time.NewTicker(every)
-		defer tick.Stop()
-		for {
-			select {
-			case <-actx.Done():
-				return
-			case <-tick.C:
-			}
-			calls := r.Status().ToolCalls
-			_, err := api.Heartbeat(actx, job.Owner, id, fmt.Sprintf("the agent works (%d tool calls)", calls))
-			switch {
-			case err == nil, actx.Err() != nil:
-			case strings.Contains(err.Error(), "no longer counts this attempt"):
-				r.add(id, "error", "The owner no longer counts this attempt (cancelled, or given to another worker). Ending the agent.")
-				lost = true
-				stop()
-				return
-			case strings.Contains(err.Error(), "no such running job"):
-				return // the agent has handed the task back
-			default:
-				r.add(id, "error", "Heartbeat failed: "+err.Error()+" (the work goes on)")
-			}
-		}
-	}()
-
-	p := parser{r: r, task: id}
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	for sc.Scan() {
-		line := sc.Bytes()
-		_, _ = raw.Write(append(append([]byte(nil), line...), '\n'))
-		p.line(line)
-	}
-	werr := cmd.Wait()
-	stop()
-	hbWG.Wait()
-	res := runResult{effort: p.effort}
-	if lost {
-		return res
-	}
-	if werr != nil && ctx.Err() == nil {
-		res.err = werr.Error()
-		if s := strings.TrimSpace(stderr.String()); s != "" {
-			res.err += ": " + clip(s, 600)
-		}
-	}
-	if p.failure != "" && res.err == "" {
-		res.err = p.failure
-	}
-	return res
+		"--add-dir", run.WorkDir,
+		"--name", run.Name,
+		"--remote-control", run.Name)
+	cmd.Dir = run.Home
+	cmd.Stdin = strings.NewReader(run.Prompt)
+	return cmd
 }
 
-// tail keeps the last 8 KB written to it.
-type tail struct {
-	mu  sync.Mutex
-	buf []byte
-}
-
-func (t *tail) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf = append(t.buf, p...)
-	if len(t.buf) > 8<<10 {
-		t.buf = append([]byte(nil), t.buf[len(t.buf)-8<<10:]...)
-	}
-	return len(p), nil
-}
-
-func (t *tail) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return string(t.buf)
-}
-
-var _ io.Writer = (*tail)(nil)
-
-// clip shortens s to n bytes, on a rune boundary, and says that it did.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && n < len(s) && (s[n]&0xC0) == 0x80 {
-		n--
-	}
-	return s[:n] + fmt.Sprintf(" … (%d more bytes)", len(s)-n)
-}
+func (claudeAgent) Parser(out Output) Parser { return &claudeParser{out: out} }
 
 // ---------- Claude Code's stream-json ----------
 
@@ -245,36 +105,37 @@ type block struct {
 }
 
 // parser turns the events into log entries.
-type parser struct {
-	r       *Runner
-	task    string
+type claudeParser struct {
+	out     Output
 	failure string       // the error of the result event, if any
 	effort  proto.Effort // from the result event
 }
 
-func (p *parser) line(raw []byte) {
+func (p *claudeParser) End() (proto.Effort, string) { return p.effort, p.failure }
+
+func (p *claudeParser) Line(raw []byte) {
 	var ev event
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		if s := strings.TrimSpace(string(raw)); s != "" {
-			p.r.add(p.task, "output", clip(s, 600))
+			p.out.Log("output", clip(s, 600))
 		}
 		return
 	}
 	switch ev.Type {
 	case "system":
 		if ev.Subtype == "init" {
-			p.r.addf(p.task, "info", "Claude Code session %s, model %s.", ev.SessionID, ev.Model)
+			p.out.Log("info", fmt.Sprintf("Claude Code session %s, model %s.", ev.SessionID, ev.Model))
 		}
 	case "assistant":
 		for _, b := range blocks(ev.Message.Content) {
 			switch b.Type {
 			case "text":
 				if s := strings.TrimSpace(b.Text); s != "" {
-					p.r.add(p.task, "agent", clip(s, 4000))
+					p.out.Log("agent", clip(s, 4000))
 				}
 			case "tool_use":
-				p.r.set(func(s *Status) { s.ToolCalls++ })
-				p.r.add(p.task, "tool", toolLine(b.Name, b.Input))
+				p.out.ToolCall()
+				p.out.Log("tool", toolLine(b.Name, b.Input))
 			}
 		}
 	case "user":
@@ -287,18 +148,18 @@ func (p *parser) line(raw []byte) {
 				kind = "error"
 			}
 			if s := strings.TrimSpace(resultText(b.Content)); s != "" {
-				p.r.add(p.task, kind, clip(s, 800))
+				p.out.Log(kind, clip(s, 800))
 			}
 		}
 	case "result":
 		in := ev.Usage.Input + ev.Usage.CacheRead + ev.Usage.CacheCreation
 		p.effort = proto.Effort{Seconds: (ev.DurationMS + 999) / 1000, Tokens: in + ev.Usage.Output}
-		p.r.addf(p.task, "result", "The agent ended after %s, %d turns: %s tokens in (%s from the cache), %s out, $%.2f.",
-			(time.Duration(ev.DurationMS) * time.Millisecond).Round(time.Second), ev.NumTurns,
-			count(in), count(ev.Usage.CacheRead), count(ev.Usage.Output), ev.CostUSD)
+		p.out.Log("result", fmt.Sprintf("The agent ended after %s, %d turns: %s tokens in (%s from the cache), %s out, $%.2f.",
+			(time.Duration(ev.DurationMS)*time.Millisecond).Round(time.Second), ev.NumTurns,
+			count(in), count(ev.Usage.CacheRead), count(ev.Usage.Output), ev.CostUSD))
 		if ev.IsError || (ev.Subtype != "" && ev.Subtype != "success") {
 			p.failure = strings.TrimSpace(ev.Subtype + " " + clip(ev.Result, 600))
-			p.r.add(p.task, "error", "Claude Code reports an error: "+p.failure)
+			p.out.Log("error", "Claude Code reports an error: "+p.failure)
 		}
 	}
 }
@@ -368,15 +229,4 @@ func toolLine(name string, input json.RawMessage) string {
 		parts = append(parts, clip(string(compact), 300))
 	}
 	return clip(name+"  "+strings.Join(parts, "  "), 600)
-}
-
-// count shows a token count: 950, 12.3k, 1.2M.
-func count(n int64) string {
-	switch {
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
-	case n >= 1_000:
-		return fmt.Sprintf("%.1fk", float64(n)/1e3)
-	}
-	return fmt.Sprint(n)
 }

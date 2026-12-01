@@ -72,7 +72,7 @@ func setup(t *testing.T, claude string) *fixture {
 	t.Helper()
 	nw := testnet.New(t)
 	f := &fixture{owner: nw.Founder, worker: nw.Join("worker", nw.Founder), r: New()}
-	err := f.r.Start(Options{Dir: f.worker.Dir, Claude: claude, PollSeconds: 1,
+	err := f.r.Start(Options{Dir: f.worker.Dir, Command: claude, PollSeconds: 1,
 		HeartbeatEvery: 100 * time.Millisecond, Env: []string{"PATH=/usr/bin:/bin"}})
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ echo '{"action":"submit","summary":"There are 42 lines.","files":["out/count.txt
 	if task, _ := f.owner.Client.Task(context.Background(), id); !strings.Contains(task.Note, "the agent works") {
 		t.Errorf("no heartbeat reached the owner: %+v", task)
 	}
-	raws, _ := filepath.Glob(filepath.Join(f.worker.Dir, LogDir, id+"-attempt1-run1-*.jsonl"))
+	raws, _ := filepath.Glob(filepath.Join(f.worker.Dir, LogDir, id+"-attempt1-run1-*.log"))
 	if len(raws) != 1 {
 		t.Fatalf("raw logs: %v", raws)
 	}
@@ -255,6 +255,7 @@ echo '{"action":"submit","summary":"Added a line."}' > "$W/imece-result.json"`))
 	if !found {
 		t.Fatalf("no commits came with the result: %+v\n%s", sub, logText(f.r))
 	}
+	waitFor(t, "the next wait", func() bool { st := f.r.Status(); return st.Phase == PhaseWaiting && st.Done == 1 })
 }
 
 // An agent that ends without handing the task back gets one more run with a
@@ -315,17 +316,30 @@ func TestStopEndsTheAgent(t *testing.T) {
 }
 
 func TestStartNeedsClaude(t *testing.T) {
-	err := New().Start(Options{Dir: t.TempDir(), Claude: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
+	err := New().Start(Options{Dir: t.TempDir(), Command: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
 	if err == nil || !strings.Contains(err.Error(), "not at /no/such/claude") {
 		t.Fatalf("start: %v", err)
 	}
 	r := New()
-	_ = r.Start(Options{Dir: t.TempDir(), Claude: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
+	_ = r.Start(Options{Dir: t.TempDir(), Command: "/no/such/claude", Env: []string{"PATH=/nowhere"}})
 	if log := logText(r); !strings.Contains(log, "error Cannot start the agent: Claude Code is not at /no/such/claude") {
 		t.Errorf("the failed start is not in the log:\n%s", log)
 	}
-	if _, err := findClaude("", []string{"PATH=/nowhere"}); err != nil && !strings.Contains(err.Error(), "not installed") {
+	if err := New().Start(Options{Dir: t.TempDir(), Agent: "nope"}); err == nil || !strings.Contains(err.Error(), `there is no agent "nope"`) {
+		t.Fatalf("an unknown agent: %v", err)
+	}
+	if _, err := (claudeAgent{}).Find("", []string{"PATH=/nowhere"}); err != nil && !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("find: %v", err)
+	}
+}
+
+// Claude Code is the default agent, and the only one so far.
+func TestAgents(t *testing.T) {
+	if got := Agents(); len(got) != 1 || got[0] != (AgentInfo{ID: "claude", Name: "Claude Code"}) {
+		t.Fatalf("agents: %v", got)
+	}
+	if a, ok := agentByID(""); !ok || a.ID() != DefaultAgent {
+		t.Fatal("no default agent")
 	}
 }
 

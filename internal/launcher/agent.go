@@ -13,8 +13,8 @@ import (
 	"imece/internal/node"
 )
 
-// The agent: the launcher runs a headless Claude Code for each task that a
-// node of this machine takes (package agentrun), one task after another, and
+// The agent: the launcher runs a coding agent (Claude Code now) for each task
+// that a node of this machine takes (package agentrun), one task after another, and
 // shows what it does. It works for the worker when the machine has one (a
 // node never takes the tasks it gives out), else for the node.
 
@@ -23,17 +23,20 @@ import (
 const agentFile = "agent.json"
 
 type agentSettings struct {
-	Tags   string `json:"tags"`
-	Claude string `json:"claude"`
+	Tags    string `json:"tags"`
+	Agent   string `json:"agent"`   // the ID of the coding agent; "" is the default
+	Command string `json:"command"` // its command; "" looks for it
 }
 
 // AgentState is what the page shows of the agent.
 type AgentState struct {
 	agentrun.Status
-	For    string `json:"for"`     // "worker" or "node": whose tasks it does
-	NodeUp bool   `json:"node_up"` // that node runs, so the agent can start
-	Tags   string `json:"tags_setting"`
-	Claude string `json:"claude_setting"`
+	For     string               `json:"for"`     // "worker" or "node": whose tasks it does
+	NodeUp  bool                 `json:"node_up"` // that node runs, so the agent can start
+	Tags    string               `json:"tags_setting"`
+	AgentID string               `json:"agent_setting"`
+	Cmd     string               `json:"command_setting"`
+	Agents  []agentrun.AgentInfo `json:"agents"` // the agents to choose from
 }
 
 // agentTarget is the folder of the node whose tasks the agent does, and its
@@ -59,7 +62,11 @@ func (s *Server) agentState() *AgentState {
 	}
 	dir, who := s.agentTarget()
 	set := s.agentSettings()
-	st := &AgentState{Status: s.agent.Status(), For: who, NodeUp: node.Running(dir), Tags: set.Tags, Claude: set.Claude}
+	if set.Agent == "" {
+		set.Agent = agentrun.DefaultAgent
+	}
+	st := &AgentState{Status: s.agent.Status(), For: who, NodeUp: node.Running(dir),
+		Tags: set.Tags, AgentID: set.Agent, Cmd: set.Command, Agents: agentrun.Agents()}
 	if st.Phase == agentrun.PhaseStopped {
 		st.Dir = dir
 	}
@@ -82,7 +89,7 @@ func (s *Server) handleAgentStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "start the "+who+" first: the agent does its tasks")
 		return
 	}
-	b.Tags, b.Claude = strings.TrimSpace(b.Tags), strings.TrimSpace(b.Claude)
+	b.Tags, b.Agent, b.Command = strings.TrimSpace(b.Tags), strings.TrimSpace(b.Agent), strings.TrimSpace(b.Command)
 	var tags []string
 	for _, t := range strings.Split(b.Tags, ",") {
 		if t = strings.TrimSpace(t); t != "" {
@@ -92,7 +99,7 @@ func (s *Server) handleAgentStart(w http.ResponseWriter, r *http.Request) {
 	if raw, err := json.Marshal(b); err == nil {
 		_ = os.WriteFile(filepath.Join(s.nodeDir(), agentFile), raw, 0o600)
 	}
-	if err := s.agent.Start(agentrun.Options{Dir: dir, Claude: b.Claude, Tags: tags, Texts: s.opt.Texts}); err != nil {
+	if err := s.agent.Start(agentrun.Options{Dir: dir, Agent: b.Agent, Command: b.Command, Tags: tags, Texts: s.opt.Texts}); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}

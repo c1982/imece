@@ -714,7 +714,7 @@
       kids.push(h("button", { type: "button", class: "chip go", disabled: agentView.busy, onclick: function () { agentAct("/agent/stop"); } }, "Stop"));
     } else if (a.node_up) {
       kids.push(h("button", { type: "button", class: "chip go", disabled: agentView.busy, title: "Start with the settings on the Node page", onclick: function () {
-        agentAct("/agent/start", { tags: a.tags_setting || "", claude: a.claude_setting || "" });
+        agentAct("/agent/start", { tags: a.tags_setting || "", agent: a.agent_setting || "", command: a.command_setting || "" });
       } }, "Start"));
     }
     kids.push(h("a", { class: "chip go", href: "/agent" }, "Open the log"));

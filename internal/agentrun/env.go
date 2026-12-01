@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,37 +82,31 @@ func loginPath() string {
 	return ""
 }
 
-// findClaude gives the claude command to run: the one given, else the first
-// on the PATH of env, else one in a usual install folder.
-func findClaude(given string, env []string) (string, error) {
+// findCommand gives the command of an agent (what, for messages; name, its
+// usual command): given, a path or a name on the PATH of env; else name on
+// that PATH; else the first of usual that is there.
+func findCommand(what, name, given string, env []string, usual []string) (string, error) {
 	if given != "" {
 		if strings.ContainsAny(given, `/\`) {
 			if isExec(given) {
 				return given, nil
 			}
-			return "", errors.New("Claude Code is not at " + given)
+			return "", errors.New(what + " is not at " + given)
 		}
 		if p := lookIn(given, getEnv(env, "PATH")); p != "" {
 			return p, nil
 		}
-		return "", errors.New("Claude Code (" + given + ") is not on the PATH")
+		return "", errors.New(what + " (" + given + ") is not on the PATH")
 	}
-	if p := lookIn("claude", getEnv(env, "PATH")); p != "" {
+	if p := lookIn(name, getEnv(env, "PATH")); p != "" {
 		return p, nil
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		for _, p := range []string{
-			filepath.Join(home, ".claude", "local", "claude"),
-			filepath.Join(home, ".local", "bin", "claude"),
-			"/opt/homebrew/bin/claude",
-			"/usr/local/bin/claude",
-		} {
-			if isExec(p) {
-				return p, nil
-			}
+	for _, p := range usual {
+		if isExec(p) {
+			return p, nil
 		}
 	}
-	return "", errors.New("Claude Code (claude) is not installed, or not on the PATH; install it, or give the path of the claude command")
+	return "", fmt.Errorf("%s (%s) is not installed, or not on the PATH; install it, or give the path of its command", what, name)
 }
 
 // lookIn finds name in the folders of path.

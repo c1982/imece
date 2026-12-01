@@ -34,7 +34,7 @@ func TestThePageRunsTheAgent(t *testing.T) {
 	if err := os.WriteFile(claude, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := map[string]any{"tags": " go , docs ", "claude": claude}
+	body := map[string]any{"tags": " go , docs ", "command": claude}
 	if code, msg := f.status("POST", "/agent/start", body); code != http.StatusConflict || !strings.Contains(msg, "start the node first") {
 		t.Fatalf("an agent with the node stopped: %d %s", code, msg)
 	}
@@ -43,8 +43,11 @@ func TestThePageRunsTheAgent(t *testing.T) {
 	}
 	f.ok("POST", "/start", nil)
 	a = agentOf(f.ok("POST", "/agent/start", body))
-	if a["phase"] != "waiting" || a["claude"] != claude || a["dir"] != f.dir || len(a["tags"].([]any)) != 2 {
+	if a["phase"] != "waiting" || a["agent"] != "Claude Code" || a["command"] != claude || a["dir"] != f.dir || len(a["tags"].([]any)) != 2 {
 		t.Fatalf("the agent after start: %v", a)
+	}
+	if code, msg := f.status("POST", "/agent/start", map[string]any{"agent": "nope"}); code != http.StatusConflict || !strings.Contains(msg, "already running") && !strings.Contains(msg, "no agent") {
+		t.Fatalf("an unknown agent: %d %s", code, msg)
 	}
 	if code, msg := f.status("POST", "/agent/start", body); code != http.StatusConflict || !strings.Contains(msg, "already running") {
 		t.Fatalf("a second start: %d %s", code, msg)
@@ -68,7 +71,7 @@ func TestThePageRunsTheAgent(t *testing.T) {
 		t.Fatalf("entries after the last: %v", later)
 	}
 	// The settings come back on the page next time.
-	if a := agentOf(f.ok("GET", "/state", nil)); a["tags_setting"] != "go , docs" || a["claude_setting"] != claude {
+	if a := agentOf(f.ok("GET", "/state", nil)); a["tags_setting"] != "go , docs" || a["command_setting"] != claude || a["agent_setting"] != "claude" || len(a["agents"].([]any)) != 1 {
 		t.Fatalf("the settings: %v", a)
 	}
 	f.ok("POST", "/stop", nil)

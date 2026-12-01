@@ -175,12 +175,16 @@ holds the network's secret is trusted.
 
 ## The app's agent
 
-The imece app (`imece app`) can do the tasks of this machine with Claude Code, one task after another, with no model
-turn while it waits. On the app's page, under **Agent**, give the tags this machine offers (optional) and, if `claude`
-is not on your login shell's PATH, the path of the command; then **Start the agent**. It works for the worker when the
+The imece app (`imece app`) can do the tasks of this machine with a coding agent, one task after another, with no
+model turn while it waits. On the app's page, under **Agent**, choose the coding agent (Claude Code is the only one so
+far), give the tags this machine offers (optional) and, if the agent's command is not on your login shell's PATH, its
+path; then **Start the agent**. It works for the worker when the
 machine has one (a node never takes the tasks it gives out), else for the node, and that node must run.
 
-The loop is code in the app, not a prompt (package `internal/agentrun`):
+The loop is code in the app, not a prompt (package `internal/agentrun`). Everything of imece is there and is the same
+for every coding agent; an agent is an `Agent` (`internal/agentrun/agent.go`) that says only how to find its command,
+how to start it for one run of a task, and how to read what it prints (for the log, the run's time and tokens, and its
+errors). Adding another coding agent is adding one more `Agent`. For Claude Code (`claude.go`):
 
 1. It waits for a task in the node (the long poll of `imece_next`). No model runs while it waits.
 2. When the node takes a task, it fetches the task's files and starts `claude -p`, with the task in the prompt
@@ -215,7 +219,7 @@ live log: the agent's text, each tool call with its telling inputs (the command,
 each tool's answer, errors, and at the end of each run its time, turns, tokens and cost. It filters by kind of entry,
 by task and by text, and follows the end of the log until you scroll up. The dashboard shows the agent in a bar under its header: working (on
 which task, for how long, how many tool calls), waiting or stopped (and why), its last log line, start or stop, and a
-link to the log. The full output of each run (Claude Code's `stream-json`) is in `NODE_DIR/agent-logs/`. The app gives the agent
+link to the log. The full output of each run (for Claude Code, its `stream-json`) is in `NODE_DIR/agent-logs/`. The app gives the agent
 the PATH of your login shell, so the tools a task needs (go, node, git from Homebrew) are there when the app starts from
 the Dock.
 

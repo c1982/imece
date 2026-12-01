@@ -1,15 +1,16 @@
 // Package agentrun does the tasks a node takes with an agent, one task after
 // another, and costs no model turn while it waits. The loop is code, not a
 // prompt: it waits for a task in the node (imece_next's long poll), fetches
-// the task's files, starts a headless Claude Code (claude -p) with the task in
-// its prompt, renews the lease while the agent works, and hands the task back
-// itself: the agent ends a task by writing ResultFile in the work directory
-// (submit, block or release), and needs no imece tool and no MCP server. So
-// any coding agent that can write a file fits, and no tool schemas of imece
-// are sent on every turn. Each task gets a new agent process, so the context
-// of one task never reaches the next.
+// the task's files, starts a coding agent (an Agent: Claude Code now) with the
+// task in its prompt, renews the lease while the agent works, and hands the
+// task back itself: the agent ends a task by writing ResultFile in the work
+// directory (submit, block or release), and needs no imece tool and no MCP
+// server. So any coding agent that can write a file fits, and no tool schemas
+// of imece are sent on every turn. Each task gets a new agent process, so the
+// context of one task never reaches the next.
 //
-// The agent runs with every permission (--dangerously-skip-permissions): a
+// The agent runs with every permission (for Claude Code,
+// --dangerously-skip-permissions): a
 // member of the network can have it run any command on this machine. The
 // imece app, which starts the runner, says so to its user.
 package agentrun
@@ -33,9 +34,11 @@ import (
 type Options struct {
 	// Dir is the node folder whose tasks the agent does.
 	Dir string
-	// Claude is the claude command; "" looks for it on the PATH of the
-	// user's login shell and in the usual install folders.
-	Claude string
+	// Agent is the ID of the coding agent (see Agents); "" is DefaultAgent.
+	Agent string
+	// Command is the agent's command, a path or a name; "" looks for it on
+	// the PATH of the user's login shell and in the usual install folders.
+	Command string
 	// Tags are the tags this node offers; a task comes only if each of its
 	// tags is here.
 	Tags []string
@@ -72,7 +75,8 @@ const (
 type Status struct {
 	Phase     string   `json:"phase"`
 	Dir       string   `json:"dir,omitempty"`
-	Claude    string   `json:"claude,omitempty"`
+	Agent     string   `json:"agent,omitempty"`   // the agent's name
+	Command   string   `json:"command,omitempty"` // the command that runs it
 	Tags      []string `json:"tags,omitempty"`
 	Task      string   `json:"task,omitempty"`  // the task being done
 	Title     string   `json:"title,omitempty"` // its title: text from another node
@@ -130,7 +134,7 @@ func (r *Runner) Running() bool {
 	return r.cancel != nil
 }
 
-// Start begins the loop for o. It finds the claude command first, so a
+// Start begins the loop for o. It finds the agent's command first, so a
 // missing one is an error here and not in the log.
 func (r *Runner) Start(o Options) error {
 	if o.Dir == "" {
@@ -146,7 +150,13 @@ func (r *Runner) Start(o Options) error {
 	if env == nil {
 		env = agentEnv()
 	}
-	claude, err := findClaude(o.Claude, env)
+	ag, ok := agentByID(o.Agent)
+	if !ok {
+		err := fmt.Errorf("there is no agent %q", o.Agent)
+		r.add("", "error", "Cannot start the agent: "+err.Error())
+		return err
+	}
+	bin, err := ag.Find(o.Command, env)
 	if err != nil {
 		r.add("", "error", "Cannot start the agent: "+err.Error())
 		return err
@@ -160,11 +170,11 @@ func (r *Runner) Start(o Options) error {
 		return errors.New("the agent is already running")
 	}
 	r.cancel, r.done = cancel, done
-	r.status = Status{Phase: PhaseWaiting, Dir: o.Dir, Claude: claude, Tags: append([]string(nil), o.Tags...), Since: nowMS()}
+	r.status = Status{Phase: PhaseWaiting, Dir: o.Dir, Agent: ag.Name(), Command: bin, Tags: append([]string(nil), o.Tags...), Since: nowMS()}
 	r.mu.Unlock()
 	go func() {
 		defer close(done)
-		err := r.run(ctx, o, claude, env)
+		err := r.run(ctx, o, ag, bin, env)
 		r.mu.Lock()
 		r.cancel = nil
 		r.status.Phase, r.status.Task, r.status.Title = PhaseStopped, "", ""
@@ -229,7 +239,7 @@ func (r *Runner) set(f func(s *Status)) {
 
 // run is the loop: wait, do the task, again, until ctx ends or a task cannot
 // be finished.
-func (r *Runner) run(ctx context.Context, o Options, claude string, env []string) error {
+func (r *Runner) run(ctx context.Context, o Options, ag Agent, bin string, env []string) error {
 	api := localapi.NewClientAt(filepath.Join(o.Dir, localapi.FileName))
 	poll := o.PollSeconds
 	if poll <= 0 {
@@ -239,7 +249,7 @@ func (r *Runner) run(ctx context.Context, o Options, claude string, env []string
 	if len(o.Tags) > 0 {
 		tags = strings.Join(o.Tags, ", ")
 	}
-	r.addf("", "info", "The agent started for the node in %s (tags: %s), with %s. It runs Claude Code with every permission for each task.", o.Dir, tags, claude)
+	r.addf("", "info", "The agent started for the node in %s (tags: %s). It runs %s (%s) with every permission for each task.", o.Dir, tags, ag.Name(), bin)
 	r.add("", "info", "Waiting for a task.")
 	lastErr := ""
 	pause := 2 * time.Second
@@ -265,7 +275,7 @@ func (r *Runner) run(ctx context.Context, o Options, claude string, env []string
 		if job == nil {
 			continue
 		}
-		if err := r.work(ctx, o, api, claude, env, *job); err != nil {
+		if err := r.work(ctx, o, api, ag, bin, env, *job); err != nil {
 			return err
 		}
 		if ctx.Err() == nil {
@@ -291,7 +301,7 @@ const retryNote = "Note: an earlier run of the agent for this task did not end i
 // work does one task: at most two agent runs, then the task must be handed
 // back. An error stops the loop: the node holds the task, and imece_next would
 // give the same task again at once.
-func (r *Runner) work(ctx context.Context, o Options, api *localapi.Client, claude string, env []string, job node.Job) error {
+func (r *Runner) work(ctx context.Context, o Options, api *localapi.Client, ag Agent, bin string, env []string, job node.Job) error {
 	t := job.Grant.Task
 	id := t.ID
 	r.set(func(s *Status) {
@@ -322,7 +332,7 @@ func (r *Runner) work(ctx context.Context, o Options, api *localapi.Client, clau
 			return fmt.Errorf("cannot clear %s: %v", ResultFile, err)
 		}
 		prompt := o.Texts.AgentPrompt(job, in, names, o.Dir, note)
-		res := r.runClaude(ctx, o, api, claude, env, job, in.WorkDir, prompt, run)
+		res := r.runAgent(ctx, o, api, ag, bin, env, job, in.WorkDir, prompt, run)
 		if ctx.Err() != nil {
 			r.add(id, "info", "Stopped during the task. The node holds it until its lease ends; when the agent starts again, it takes this task first.")
 			return nil

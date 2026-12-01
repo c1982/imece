@@ -68,7 +68,7 @@
   let state = null;
   let shownSecret = "";   // not empty while the secret is on screen
   let busy = false;
-  const drafts = { name: "", port: "", secret: "", newSecret: "", workerName: "", agentTags: null, agentClaude: null };
+  const drafts = { name: "", port: "", secret: "", newSecret: "", workerName: "", agentTags: null, agentID: null, agentCommand: null };
 
   async function act(fn) {
     if (busy) return;
@@ -343,7 +343,10 @@
     const box = h("div", { class: "section" }, h("h2", null, "Agent"));
     if (!a) return box;
     if (drafts.agentTags === null) drafts.agentTags = a.tags_setting || "";
-    if (drafts.agentClaude === null) drafts.agentClaude = a.claude_setting || "";
+    if (drafts.agentID === null) drafts.agentID = a.agent_setting || "";
+    if (drafts.agentCommand === null) drafts.agentCommand = a.command_setting || "";
+    const agents = a.agents || [];
+    const chosen = agents.find(function (x) { return x.id === drafts.agentID; }) || agents[0] || { id: "", name: "the agent" };
     const whose = a.for === "worker" ? "the worker" : "this node";
     let line;
     if (a.phase === "working") line = "Working on task " + a.task + ": " + a.title + " (" + minutes(Date.now() - a.since) + ", " + a.tool_calls + " tool calls)";
@@ -357,15 +360,16 @@
     const acts = [];
     if (a.phase === "stopped") {
       box.append(
-        h("p", { class: "muted" }, "The agent does the tasks that " + whose + " takes, one after another. For each task it starts Claude Code in the task's folder, with the task in its prompt and every permission: a member of the network can have it run any command on this machine."),
+        h("p", { class: "muted" }, "The agent does the tasks that " + whose + " takes, one after another. For each task it starts a coding agent in the task's folder, with the task in its prompt and every permission: a member of the network can have it run any command on this machine."),
+        agentSelect(agents),
         field("Tags this machine offers (comma-separated, optional)", "agentTags", { placeholder: "go, docs" }),
-        field("The claude command (optional)", "agentClaude", { placeholder: "found on the PATH" }));
+        field("The command of " + chosen.name + " (optional)", "agentCommand", { placeholder: "found on the PATH" }));
       if (!a.node_up) box.append(h("p", { class: "note" }, "Start " + whose + " first."));
       acts.push(h("button", { class: "primary", disabled: busy || !a.node_up, onclick: doAgentStart }, "Start the agent"));
     } else {
       acts.push(h("button", { class: "danger", disabled: busy, onclick: doAgentStop }, "Stop the agent"));
       if (a.tags && a.tags.length) box.append(h("p", { class: "muted" }, "Tags: " + a.tags.join(", ")));
-      box.append(h("p", { class: "muted" }, "Claude Code: ", h("code", null, a.claude)));
+      box.append(h("p", { class: "muted" }, a.agent + ": ", h("code", null, a.command)));
     }
     // The log has a page of its own (/agent).
     acts.push(h("a", { class: "btn", href: "/agent" }, "Open the log"));
@@ -373,9 +377,16 @@
     return box;
   }
 
+  // agentSelect chooses the coding agent; the command field follows it.
+  function agentSelect(agents) {
+    const sel = h("select", { onchange: function () { drafts.agentID = sel.value; drafts.agentCommand = ""; render(); } },
+      agents.map(function (x) { return h("option", { value: x.id, selected: x.id === drafts.agentID }, x.name); }));
+    return h("label", null, h("span", null, "Coding agent"), sel);
+  }
+
   function doAgentStart() {
     return act(async function () {
-      await api("POST", "/agent/start", { tags: drafts.agentTags || "", claude: drafts.agentClaude || "" });
+      await api("POST", "/agent/start", { tags: drafts.agentTags || "", agent: drafts.agentID || "", command: drafts.agentCommand || "" });
     });
   }
   function doAgentStop() { return act(async function () { await api("POST", "/agent/stop"); }); }
