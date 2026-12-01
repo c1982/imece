@@ -34,7 +34,7 @@ func TestBaseLineIsReadStrictly(t *testing.T) {
 
 func TestRemoteLineIsReadStrictly(t *testing.T) {
 	c := strings.Repeat("ab", 20)
-	body := withRemote("Fix the parser.", "https://github.com/a/b.git", c)
+	body := withRemote("Fix the parser.", remoteTask{URL: "https://github.com/a/b.git", Base: c})
 	if remoteOf(body) != "https://github.com/a/b.git" || baseOf(body) != c {
 		t.Fatalf("%q: remote %q base %q", body, remoteOf(body), baseOf(body))
 	}
@@ -52,5 +52,28 @@ func TestRemoteLineIsReadStrictly(t *testing.T) {
 	// A reopened text keeps both lines.
 	if got := keepBase(body, "Fix the parser; keep the API."); remoteOf(got) == "" || baseOf(got) != c {
 		t.Fatalf("keepBase: %q", got)
+	}
+}
+
+func TestBranchLinesAreReadStrictly(t *testing.T) {
+	c := strings.Repeat("ab", 20)
+	r := remoteTask{URL: "https://github.com/a/b.git", Base: c, Branch: "imece/work", BaseBranch: "main"}
+	body := withRemote("Fix the parser.", r)
+	if got := remoteInfo(body); got != r {
+		t.Fatalf("%q gave %+v", body, got)
+	}
+	if got := remoteInfo(keepBase(body, "Fix the parser; keep the API.")); got != r {
+		t.Fatalf("keepBase lost a line: %+v", got)
+	}
+	tail := "imece-remote: https://h/x\nimece-base: " + c
+	for _, bad := range []string{
+		"imece-branch: -f\n" + tail,         // an option
+		"imece-branch: a..b\n" + tail,       // not a ref name
+		"imece-branch: x\n\n" + tail,        // not just above the remote line
+		"imece-branch: x\nimece-base: " + c, // no remote
+	} {
+		if got := remoteInfo(bad); got.Branch != "" {
+			t.Errorf("%q gave the branch %q", bad, got.Branch)
+		}
 	}
 }

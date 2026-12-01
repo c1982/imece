@@ -307,6 +307,16 @@ func renderInputs(in localapi.InputsResponse, err error) string {
 		}
 		fmt.Fprintf(&b, ". Edit the files there and record them with imece_commit (or commit with git, if you have a shell); "+
 			"imece_submit with repo {dir: %q} sends the commits since the base.\n", in.RepoDir)
+		if in.Remote != "" {
+			fmt.Fprintf(&b, "Remote (origin of the clone): %s", in.Remote)
+			if in.Branch != "" {
+				fmt.Fprintf(&b, "; branch for the work: %s (the upstream of the clone's branch)", in.Branch)
+			}
+			if in.BaseBranch != "" {
+				fmt.Fprintf(&b, "; branch of the base commit: %s", in.BaseBranch)
+			}
+			b.WriteString(".\n")
+		}
 	}
 	return b.String()
 }

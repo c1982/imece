@@ -39,26 +39,26 @@ func TestCloneRemoteAndBringTheResultBack(t *testing.T) {
 	g(t, src, "tag", "-a", "-m", "v1", "v1", "HEAD~1")
 	url := "file://" + filepath.ToSlash(src)
 	head := g(t, src, "rev-parse", "HEAD")
-	if got, err := ResolveRemote(ctx, url, ""); err != nil || got != head {
-		t.Fatalf("resolve HEAD: %s %v", got, err)
+	if got, branch, err := ResolveRemote(ctx, url, ""); err != nil || got != head || branch != "trunk" {
+		t.Fatalf("resolve HEAD: %s %q %v", got, branch, err)
 	}
 	first := g(t, src, "rev-parse", "HEAD~1")
-	if got, err := ResolveRemote(ctx, url, "v1"); err != nil || got != first {
-		t.Fatalf("resolve an annotated tag: %s %v, want %s", got, err, first)
+	if got, branch, err := ResolveRemote(ctx, url, "v1"); err != nil || got != first || branch != "" {
+		t.Fatalf("resolve an annotated tag: %s %q %v, want %s", got, branch, err, first)
 	}
-	if _, err := ResolveRemote(ctx, url, "nope"); err == nil {
+	if _, _, err := ResolveRemote(ctx, url, "nope"); err == nil {
 		t.Fatal("a missing ref resolved")
 	}
 
 	// The worker: a shallow clone of the base, a commit, a bundle of base..HEAD.
 	work := filepath.Join(t.TempDir(), "repo")
-	if err := CloneRemote(ctx, url, first, true, work); err != nil {
+	if err := CloneRemote(ctx, url, first, true, work, ""); err != nil {
 		t.Fatal(err)
 	}
 	if n := g(t, work, "rev-list", "--count", "HEAD"); n != "1" {
 		t.Fatalf("a shallow clone has %s commits", n)
 	}
-	if err := CloneRemote(ctx, url, head, true, work); err == nil {
+	if err := CloneRemote(ctx, url, head, true, work, ""); err == nil {
 		t.Fatal("a clone over an existing directory")
 	}
 	write(t, work, "w.txt", "worker\n")
@@ -91,7 +91,7 @@ func TestCloneRemoteAndBringTheResultBack(t *testing.T) {
 	cctx, cancel := context.WithCancel(ctx)
 	cancel()
 	gone := filepath.Join(t.TempDir(), "repo")
-	if err := CloneRemote(cctx, url, head, false, gone); err == nil {
+	if err := CloneRemote(cctx, url, head, false, gone, ""); err == nil {
 		t.Fatal("a cancelled clone succeeded")
 	}
 	if _, err := os.Stat(gone); err == nil {
@@ -125,5 +125,94 @@ func TestOnRemoteAndRemoteURL(t *testing.T) {
 	}
 	if _, err := RemoteURL(newRepo(t)); err == nil {
 		t.Fatal("a repository without a remote has a URL")
+	}
+}
+
+// A clone with a push branch: plain git pull and git push reach origin, push
+// goes only to that branch, and the base branch can be pulled too.
+func TestCloneRemotePushAndPull(t *testing.T) {
+	need(t)
+	localRemotes(t)
+	ctx := context.Background()
+	server := filepath.Join(t.TempDir(), "server.git")
+	g(t, t.TempDir(), "init", "--quiet", "--bare", server)
+	url := "file://" + filepath.ToSlash(server)
+	owner := filepath.Join(t.TempDir(), "owner")
+	g(t, t.TempDir(), "-c", "protocol.file.allow=always", "clone", "--quiet", url, owner)
+	write(t, owner, "a.txt", "one\n")
+	g(t, owner, "add", ".")
+	g(t, owner, "commit", "--quiet", "-m", "first")
+	g(t, owner, "-c", "protocol.file.allow=always", "push", "--quiet", "origin", "HEAD:trunk")
+	base := g(t, owner, "rev-parse", "HEAD")
+
+	if err := CloneRemote(ctx, url, base, true, filepath.Join(t.TempDir(), "x"), "-bad"); err == nil {
+		t.Fatal("a bad push branch was taken")
+	}
+	work := filepath.Join(t.TempDir(), "repo")
+	if err := CloneRemote(ctx, url, base, true, work, "imece/work"); err != nil {
+		t.Fatal(err)
+	}
+	if hooks := g(t, work, "config", "core.hooksPath"); hooks != os.DevNull {
+		t.Fatalf("hooks path: %q", hooks)
+	}
+	write(t, work, "w.txt", "worker\n")
+	if _, err := Commit(work, "work"); err != nil {
+		t.Fatal(err)
+	}
+	g(t, work, "push", "--quiet")
+	if got := g(t, server, "rev-parse", "imece/work"); got != g(t, work, "rev-parse", "HEAD") {
+		t.Fatalf("the push branch is at %s", got)
+	}
+	if got := g(t, server, "rev-parse", "trunk"); got != base {
+		t.Fatal("a plain push moved the base branch")
+	}
+
+	// Others push to both branches; the worker pulls both.
+	write(t, owner, "b.txt", "base moved\n")
+	g(t, owner, "add", ".")
+	g(t, owner, "commit", "--quiet", "-m", "base moved")
+	g(t, owner, "-c", "protocol.file.allow=always", "push", "--quiet", "origin", "HEAD:trunk")
+	other := filepath.Join(t.TempDir(), "other")
+	g(t, t.TempDir(), "-c", "protocol.file.allow=always", "clone", "--quiet", "--branch", "imece/work", url, other)
+	write(t, other, "c.txt", "other worker\n")
+	g(t, other, "add", ".")
+	g(t, other, "commit", "--quiet", "-m", "other")
+	g(t, other, "-c", "protocol.file.allow=always", "push", "--quiet")
+	g(t, work, "pull", "--quiet")
+	g(t, work, "pull", "--quiet", "--no-edit", "origin", "trunk")
+	for _, f := range []string{"b.txt", "c.txt", "w.txt"} {
+		if _, err := os.Stat(filepath.Join(work, f)); err != nil {
+			t.Fatalf("%s after the pulls: %v", f, err)
+		}
+	}
+	g(t, work, "push", "--quiet")
+
+	// The result is still measured from the base.
+	out := filepath.Join(t.TempDir(), "result.bundle")
+	if err := Result(work, base, out); err != nil {
+		t.Fatal(err)
+	}
+
+	if b := UpstreamBranch(owner, "", url); b != "trunk" && b != "" {
+		t.Fatalf("upstream of the owner's HEAD: %q", b)
+	}
+	if b := UpstreamBranch(owner, "origin/trunk", url); b != "trunk" {
+		t.Fatalf("upstream of origin/trunk: %q", b)
+	}
+	if b := UpstreamBranch(owner, "origin/trunk", "https://example.com/other.git"); b != "" {
+		t.Fatalf("a branch of another remote: %q", b)
+	}
+}
+
+func TestCheckBranch(t *testing.T) {
+	for _, ok := range []string{"main", "feature/x", "imece/abc-1", "v1.2_rc"} {
+		if err := CheckBranch(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "-f", "a..b", "a//b", "a/", "a.", "x.lock", "a/.b", "HEAD", "a b", "a~1", "a^", "a:b", "@{u}", "a\\b", "/a"} {
+		if err := CheckBranch(bad); err == nil {
+			t.Errorf("%q was allowed", bad)
+		}
 	}
 }

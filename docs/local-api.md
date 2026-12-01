@@ -60,7 +60,7 @@ All paths start with `/local/v1`. `{id}` is a task ID in this node's queue; `{ow
 | `POST /inputs` | `{path, name?}` | the `{name, sha256, size}` reference of a local file stored on the node |
 | `POST /tasks/{id}/export` | `{dir}` | `{files}`: the outputs of the task's result, written into `dir` |
 | `POST /tasks/{id}/fetch` | `{repo}` | `{ref, original?, replayed?, note?}`: the code result, fetched into the repository |
-| `POST /jobs/{owner}/{task}/inputs` | | `{inputs_dir, work_dir, repo_dir?, base?}`: the job's inputs, downloaded |
+| `POST /jobs/{owner}/{task}/inputs` | | `{inputs_dir, work_dir, repo_dir?, base?, remote?, branch?, base_branch?}`: the job's inputs, downloaded |
 
 `POST /next` is a long poll. It uses the request's context: when the caller disconnects, the wait ends and the node
 takes no task for it. A node that already holds a running job gets that job back at once.
@@ -80,11 +80,17 @@ The conventions for code tasks (`repo.bundle`, `result.bundle`, the `imece-base:
   With `url`, or `remote: true` and `dir`, nothing is bundled: the worker clones the repository from `url` (or `dir`'s
   origin). `base` is pinned to a commit hash (with `dir` it must be on a remote-tracking branch, else `400`: push it
   first; with only `url` it is resolved by `git ls-remote`), and the lines `imece-remote: <url>` and `imece-base:
-  <commit>` are appended to `body`. A URL with a password, or a transport other than https and ssh, is `400`.
+  <commit>` are appended to `body`. `branch` (only with a remote) adds the line `imece-branch: <branch>`: the branch the
+  worker pushes to and pulls from. When `base` is a branch of the remote (with `dir`: a branch whose upstream is on
+  that remote, or a remote-tracking branch; with `url`: a branch, or `HEAD`), the line `imece-base-branch: <branch>` is
+  added too. A URL with a password, or a transport other than https and ssh, is `400`.
 - `POST /jobs/{owner}/{task}/inputs` downloads the inputs into `inputs_dir`. When the task has `repo.bundle`, the node
   clones it once into `<work_dir>/repo` (asking again returns the same clone with the worker's commits) and returns the
   base commit from the task's text. For a remote code task the node clones the URL instead, at the base commit, with
-  the user's git credentials and with hooks and submodules off. The clone runs on its own for up to 30 minutes; a
+  the user's git credentials and with hooks and submodules off. The clone keeps the URL as `origin`, with only the
+  https and ssh transports, hooks and submodules off in its own configuration; with a branch, that branch is the
+  upstream of the work branch (`git pull`, `git push`; `pull.rebase` false). The answer names `remote`, `branch` and
+  `base_branch`. The clone runs on its own for up to 30 minutes; a
   request that waited 40 seconds for it gets `409` ("still being cloned") and asks again.
 - `POST /jobs/{owner}/{task}/submit` also takes `files: [{path, name?}]` (uploaded as outputs) and
   `repo: {dir, base?}`: the commits of `dir` since `base` (default: the base named in the task) are bundled, uploaded as

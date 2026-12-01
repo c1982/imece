@@ -199,6 +199,12 @@ A file is addressed by the lower-case hex SHA-256 of its content, `<sha>` below.
   `full`, using the worker's own git credentials; transports other than https and ssh (local paths, `file://`, `ext::`)
   are refused. The result is a `result.bundle` as above. This is the only traffic of imece that does not go over a
   direct connection between members.
+  Just above the `imece-remote:` line, in any order, a task may have a line `imece-branch: <name>` (the branch of the
+  remote that the worker pushes its commits to and pulls from) and a line `imece-base-branch: <name>` (the branch the
+  base commit comes from, which the worker may also pull). A name is plain (`[A-Za-z0-9_][A-Za-z0-9._/-]*`, a valid
+  git branch name); a line that does not pass is ignored. The worker's clone has the remote as `origin`, and with
+  `imece-branch` that branch is the upstream of its work branch, so `git pull` and `git push` reach it. The push is
+  the worker's own, with its own credentials; the `result.bundle` still carries the result.
 
 ## Schemas and test vectors
 

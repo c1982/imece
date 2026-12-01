@@ -85,7 +85,12 @@ func addRemote(nt *queue.NewTask, repo RepoArg) error {
 	if nt.Scope == proto.ScopeFiles || len(repo.Paths) > 0 {
 		return badRequest{errors.New("a remote repository is cloned whole: use scope snapshot or full, without paths")}
 	}
-	url, base := repo.URL, ""
+	url, base, baseBranch := repo.URL, "", ""
+	if repo.Branch != "" {
+		if err := gitx.CheckBranch(repo.Branch); err != nil {
+			return badRequest{err}
+		}
+	}
 	if repo.Remote && repo.Dir == "" {
 		return badRequest{errors.New("remote reads the URL of a repository: pass its dir, or pass url")}
 	}
@@ -109,6 +114,7 @@ func addRemote(nt *queue.NewTask, repo RepoArg) error {
 				"or send the repository itself (scope snapshot, no url)", c[:12])}
 		}
 		base = c
+		baseBranch = gitx.UpstreamBranch(repo.Dir, repo.Base, url)
 	}
 	if err := gitx.CheckRemote(url); err != nil {
 		return badRequest{err}
@@ -116,13 +122,13 @@ func addRemote(nt *queue.NewTask, repo RepoArg) error {
 	if base == "" {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		c, err := gitx.ResolveRemote(ctx, url, repo.Base)
+		c, b, err := gitx.ResolveRemote(ctx, url, repo.Base)
 		if err != nil {
 			return badRequest{err}
 		}
-		base = c
+		base, baseBranch = c, b
 	}
-	nt.Body = withRemote(nt.Body, url, base)
+	nt.Body = withRemote(nt.Body, remoteTask{URL: url, Base: base, Branch: repo.Branch, BaseBranch: baseBranch})
 	return nil
 }
 
@@ -142,6 +148,9 @@ func (s *Server) addRepo(nt *queue.NewTask, repo RepoArg) error {
 	nt.Scope = scope
 	if repo.URL != "" || repo.Remote {
 		return addRemote(nt, repo)
+	}
+	if repo.Branch != "" {
+		return badRequest{errors.New("branch names a branch of a remote repository: pass it with url or remote")}
 	}
 	if scope == proto.ScopeFiles {
 		return s.addTreeFiles(nt, repo)

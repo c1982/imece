@@ -64,7 +64,9 @@ You tell your agent what you want done; it writes the task cards and gives them 
 1. The agent cuts the work into cards. Each card is one piece a single agent can finish alone. Its body holds
    everything the worker needs, because the worker sees only the card and its inputs. Inputs are local files or a git
    repository, and `after` orders the cards. A repository on a server (GitHub, GitLab, your own) need not travel: with
-   `remote` (or a `url`) the worker's node clones it from there at the pushed base commit.
+   `remote` (or a `url`) the worker's node clones it from there at the pushed base commit. With a `branch` as well,
+   the worker uses git on that remote as the work needs (pull, rebase, push, …) with its own git credentials, and
+   pushes its work to that branch; the commits also come back as usual.
    Cards are written in ASD-STE100 Simplified Technical English: one instruction in one sentence, the imperative and
    the active voice, short sentences (at most 20 words in an instruction, 25 in a description), one word for one
    meaning. The agent's reject reasons and answers to workers' questions follow the same rules. A worker of any model
@@ -205,6 +207,8 @@ that in mind.
   installs dependencies needs. Other clients have their own sandbox settings; the files to protect are the same.
 - **Remote repositories** are cloned by the worker's node with the worker's own git credentials (https or ssh), from
   any server. This is by design: every node that knows the secret is trusted, so any member can have a worker clone
-  any repository that worker can read, and the worker's agent could put its contents into a result. Run a worker whose git credentials reach only repositories you are content to
+  any repository that worker can read, and the worker's agent could put its contents into a result. A card with a
+  `branch` also has the worker push to that branch of the repository, so any member can have a worker write to any
+  branch its credentials can write to. Run a worker whose git credentials reach only repositories you are content to
   share with the network.
 - The local API and the MCP tools never show the secret; only `imece secret` on the terminal and the `imece app` page (when the user asks for it) do. The dashboard is a page of the app, so it is held to the rule that text from other members is only ever shown as text.

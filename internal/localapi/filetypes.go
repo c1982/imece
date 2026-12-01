@@ -12,6 +12,12 @@ const (
 	ResultBundle = "result.bundle"
 	BaseLabel    = "imece-base: "
 	RemoteLabel  = "imece-remote: "
+	// BranchLabel names the branch of a remote repository that the worker
+	// pushes to and pulls from; BaseBranchLabel the branch the base commit
+	// comes from, which the worker may also pull. Both lines, when there,
+	// stand just above the RemoteLabel line.
+	BranchLabel     = "imece-branch: "
+	BaseBranchLabel = "imece-base-branch: "
 )
 
 // FileArg is a local file given to the node by path. Name is the name it gets
@@ -28,11 +34,14 @@ type FileArg struct {
 //
 // With URL, or Remote and Dir, the repository does not travel: the worker's
 // node clones it from that URL (Remote reads the URL of Dir's origin), at the
-// base commit, shallow for "snapshot" and with history for "full".
+// base commit, shallow for "snapshot" and with history for "full". Branch,
+// only with a remote, is the branch of the remote the worker pushes its
+// commits to and pulls from.
 type RepoArg struct {
 	Dir    string   `json:"dir,omitempty"`
 	URL    string   `json:"url,omitempty"`
 	Remote bool     `json:"remote,omitempty"`
+	Branch string   `json:"branch,omitempty"`
 	Base   string   `json:"base,omitempty"`
 	Scope  string   `json:"scope,omitempty"`
 	Paths  []string `json:"paths,omitempty"`
@@ -80,6 +89,11 @@ type InputsResponse struct {
 	WorkDir   string `json:"work_dir"`
 	RepoDir   string `json:"repo_dir,omitempty"`
 	Base      string `json:"base,omitempty"`
+	// For a remote repository: its URL (the clone's origin), the branch the
+	// worker pushes to and pulls from, and the branch of the base commit.
+	Remote     string `json:"remote,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	BaseBranch string `json:"base_branch,omitempty"`
 }
 
 // DirRequest names a local directory.
