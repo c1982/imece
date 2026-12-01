@@ -117,6 +117,19 @@ func TestCommitNeedsARepository(t *testing.T) {
 	}
 }
 
+// A task with no inputs still gets a work directory, so that the agent does
+// not write its files where its session runs.
+func TestNextGivesAWorkDirectory(t *testing.T) {
+	nw := testnet.New(t)
+	owner := start(t, nw.Founder)
+	worker := start(t, nw.Join("worker", nw.Founder))
+	owner.tool("imece_post", map[string]any{"title": "no inputs"})
+	got := worker.tool("imece_next", map[string]any{"wait_seconds": 5})
+	if !strings.Contains(got, "Work directory: ") || strings.Contains(got, "Input files are in") {
+		t.Fatalf("next: %s", got)
+	}
+}
+
 func TestNextCanSkipTheDownload(t *testing.T) {
 	nw := testnet.New(t)
 	owner := start(t, nw.Founder)

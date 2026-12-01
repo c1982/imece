@@ -228,7 +228,7 @@ func cmdWait(ctx context.Context, e env, args []string) error {
 				}
 				if job != nil {
 					t := job.Grant.Task
-					return job, say("This node took task %s (%q). Call imece_next to read it and do the work.", t.ID, t.Title), nil
+					return job, say("This node took task %s, attempt %d (%q). Call imece_next to read it and do the work.", t.ID, job.Grant.Attempt, t.Title), nil
 				}
 			}
 		})

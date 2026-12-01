@@ -190,7 +190,7 @@ func TestWaitTakesATaskOrTimesOut(t *testing.T) {
 		t.Fatalf("post: %d %s", code, msg)
 	}
 	code, out, msg := exec(t, "wait", wd, "--timeout", "20")
-	if code != 0 || !strings.Contains(out, "took task") || !strings.Contains(out, "wait for me") || !strings.Contains(out, "imece_next") {
+	if code != 0 || !strings.Contains(out, "took task") || !strings.Contains(out, "attempt 1") || !strings.Contains(out, "wait for me") || !strings.Contains(out, "imece_next") {
 		t.Fatalf("wait with work: %d %q %s", code, out, msg)
 	}
 	if _, out, _ := exec(t, "jobs", wd); !strings.Contains(out, "running") {
