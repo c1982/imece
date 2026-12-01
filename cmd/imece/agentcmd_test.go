@@ -43,7 +43,7 @@ func TestAgentWritesTheCommands(t *testing.T) {
 	// The loop waits with this node's own wait command and gives each
 	// subagent the path of the brief, not the brief.
 	brief := filepath.Join(node, briefFile)
-	for _, must := range []string{"wait --dir \"" + node + "\"", "Read the file " + brief, "If the count is 6, stop the loop", "--timeout 170"} {
+	for _, must := range []string{"wait --dir \"" + node + "\"", "Read the file " + brief, "If the count of idle rounds in sequence is 6, stop the loop", "--timeout 170"} {
 		if !strings.Contains(string(loop), must) {
 			t.Errorf("imece-claim-loop.md lacks %q", must)
 		}
@@ -56,7 +56,7 @@ func TestAgentWritesTheCommands(t *testing.T) {
 	}
 	if code, _, msg := exec(t, "agent", "claude", "--dir", node, "--idle-limit", "3"); code != 0 {
 		t.Fatalf("--idle-limit 3: %d %s", code, msg)
-	} else if loop, _ := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-claim-loop.md")); !strings.Contains(string(loop), "If the count is 3, stop the loop") {
+	} else if loop, _ := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-claim-loop.md")); !strings.Contains(string(loop), "If the count of idle rounds in sequence is 3, stop the loop") {
 		t.Errorf("--idle-limit 3 is not in the loop:\n%s", loop)
 	}
 	if code, _, _ := exec(t, "agent", "claude", "--dir", node, "--idle-limit", "0"); code != 2 {

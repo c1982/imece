@@ -294,12 +294,15 @@ func renderPeers(ps []node.Peer) string {
 
 // renderInputs tells the agent where a job's files are. A failure is reported
 // in the text, never as an error, so the agent still has the task's keys.
-func renderInputs(in localapi.InputsResponse, err error) string {
+func renderInputs(in localapi.InputsResponse, err error, inputs int) string {
 	if err != nil {
 		return "The input files could not be downloaded: " + err.Error() + "\nCall imece_next again to retry."
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Input files are in %s (work directory: %s).\n", in.InputsDir, in.WorkDir)
+	fmt.Fprintf(&b, "Work directory: %s. Do the work and write temporary files there.\n", in.WorkDir)
+	if inputs > 0 {
+		fmt.Fprintf(&b, "Input files are in %s.\n", in.InputsDir)
+	}
 	if in.RepoDir != "" {
 		fmt.Fprintf(&b, "The repository is checked out at %s", in.RepoDir)
 		if in.Base != "" {

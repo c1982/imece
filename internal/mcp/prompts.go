@@ -14,12 +14,12 @@ import (
 // claim-steps.md and claim-rules.md, so a task is done in one way only; they
 // differ in how long an agent waits when no task is open.
 
-// DefaultIdleLimit is how many "no task" results in sequence stop the
+// DefaultIdleLimit is how many idle rounds (waits with no task) in sequence stop the
 // "claim-loop" prompt when no other limit is given.
 const DefaultIdleLimit = 6
 
 // loopWaitSeconds are the wait times of the loop: the first wait, then one
-// longer wait after each "no task" result, then the last time again and
+// longer wait after each idle round, then the last time again and
 // again. A task sets the loop back to the first time.
 var loopWaitSeconds = []int{600, 1200, 1800}
 
@@ -49,7 +49,7 @@ type LoopOptions struct {
 	// does not copy the brief into each start. "" puts the brief in the
 	// prompt.
 	BriefFile string
-	// IdleLimit is how many "no task" results in sequence stop the loop;
+	// IdleLimit is how many idle rounds (waits with no task) in sequence stop the loop;
 	// 0 or less gives DefaultIdleLimit.
 	IdleLimit int
 }
@@ -76,14 +76,14 @@ func (t Texts) loopText(o LoopOptions, waitTags, briefTags, tagLine string) stri
 	}
 	var times []string
 	for i, sec := range loopWaitSeconds {
-		when := "after " + strconv.Itoa(i) + ` "no task" results in sequence`
+		when := "after " + strconv.Itoa(i) + " idle rounds in sequence"
 		switch i {
 		case 0:
 			when = "at the start"
 		case 1:
-			when = `after one "no task" result`
+			when = "after one idle round"
 		case len(loopWaitSeconds) - 1:
-			when = `after ` + strconv.Itoa(i) + ` or more "no task" results in sequence`
+			when = "after " + strconv.Itoa(i) + " or more idle rounds in sequence"
 		}
 		calls := (sec + loopForegroundSeconds/2) / loopForegroundSeconds
 		times = append(times, fmt.Sprintf("%d wait calls (about %d minutes) %s", calls, sec/60, when))
@@ -219,7 +219,7 @@ func (t Texts) CommandText(name, arg string, loop LoopOptions) (string, bool) {
 	}
 	switch name {
 	case "claim":
-		return strings.ReplaceAll(t.text("claim"), "{{TAGS}}", ", and if "+given+" lists tags (comma-separated), those tags"), true
+		return strings.ReplaceAll(t.text("claim"), "{{TAGS}}", ". If "+given+" is a comma-separated list of tags, pass them as tags"), true
 	case "claim-loop":
 		// The subagent does not see the text after the command, so the agent
 		// of the conversation adds the tags to the message that starts it.

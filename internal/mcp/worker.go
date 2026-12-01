@@ -33,10 +33,12 @@ func (s *Server) next(ctx context.Context, a nextArgs) (string, error) {
 		return stale + s.idleText(a), nil
 	}
 	text := stale + renderJob(*job, s.names(ctx))
-	remote := strings.Contains(job.Grant.Task.Body, localapi.RemoteLabel)
-	if (a.FetchInputs == nil || *a.FetchInputs) && (len(job.Grant.Task.Inputs) > 0 || remote) {
+	// Every task gets its work directory, also one with no inputs: without
+	// it an agent writes its scratch files where its session runs, which is
+	// often its user's own project.
+	if a.FetchInputs == nil || *a.FetchInputs {
 		in, err := s.api.Inputs(ctx, job.Owner, job.Grant.Task.ID)
-		text += "\n" + renderInputs(in, err)
+		text += "\n" + renderInputs(in, err, len(job.Grant.Task.Inputs))
 	}
 	return text, nil
 }
