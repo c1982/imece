@@ -183,8 +183,7 @@ func TestRemoteCodeTask(t *testing.T) {
 	if n := gitRun(t, work, "rev-list", "--count", "HEAD"); n != "1" {
 		t.Fatalf("a snapshot clone should be shallow: %s commits", n)
 	}
-	if !strings.Contains(next, "imece-branch: imece/edit-a") || !strings.Contains(next, "git pull origin imece/edit-a") ||
-		!strings.Contains(next, "git push (it pushes to the branch imece/edit-a") {
+	if !strings.Contains(next, "branch for the work: imece/edit-a") || !strings.Contains(next, "Remote (origin of the clone): "+url) {
 		t.Fatalf("imece_next does not name the push branch:\n%s", next)
 	}
 	put(t, filepath.Join(work, "a.txt"), "one\ntwo\n")

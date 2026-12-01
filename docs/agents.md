@@ -65,8 +65,8 @@ You tell your agent what you want done; it writes the task cards and gives them 
    everything the worker needs, because the worker sees only the card and its inputs. Inputs are local files or a git
    repository, and `after` orders the cards. A repository on a server (GitHub, GitLab, your own) need not travel: with
    `remote` (or a `url`) the worker's node clones it from there at the pushed base commit. With a `branch` as well,
-   the worker can `git push` its commits to that branch and `git pull` it and the base commit's branch, with its own
-   git credentials; the commits also come back as usual.
+   the worker uses git on that remote as the work needs (pull, rebase, push, …) with its own git credentials, and
+   pushes its work to that branch; the commits also come back as usual.
    Cards are written in ASD-STE100 Simplified Technical English: one instruction in one sentence, the imperative and
    the active voice, short sentences (at most 20 words in an instruction, 25 in a description), one word for one
    meaning. The agent's reject reasons and answers to workers' questions follow the same rules. A worker of any model
