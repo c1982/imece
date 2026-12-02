@@ -42,6 +42,14 @@ func cmdApp(ctx context.Context, e env, args []string) error {
 		}
 		return nil
 	}
+	// An update (brew upgrade restarts the service) brings new texts: write
+	// the agent commands again where imece wrote them before. A failure only
+	// leaves the old texts, which the MCP server reports as out of date.
+	if home, err := os.UserHomeDir(); err == nil {
+		if err := refreshAgents(env{stdout: e.stderr, stderr: e.stderr}, home); err != nil {
+			fmt.Fprintf(e.stderr, "could not update the agent commands: %v\n", err)
+		}
+	}
 	host, _ := os.Hostname()
 	var srv *launcher.Server
 	recent := ""
@@ -112,6 +120,7 @@ func appMCP(dir func() string) http.Handler {
 		srv.SetTextsDir(textsDir())
 		if bin, err := os.Executable(); err == nil {
 			if abs, err := filepath.Abs(dir()); err == nil {
+				srv.SetWaitCommand(fmt.Sprintf("%q wait --dir %q", bin, abs))
 				if home, err := os.UserHomeDir(); err == nil {
 					srv.SetAgentFiles(agentFiles(home, bin, abs))
 				}

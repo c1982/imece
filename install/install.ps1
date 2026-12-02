@@ -82,6 +82,12 @@ if (-not (($userPath -split ';') -contains $dir)) {
 
 Write-Host "Installed: $dir\imece.exe"
 
+# An update brings new texts for the agents: write again the /imece-todo and
+# /imece-project commands where an earlier imece wrote them. A first install
+# has none, and this does nothing.
+& (Join-Path $dir 'imece.exe') agent --refresh
+if ($LASTEXITCODE -ne 0) { Write-Host 'Could not update the agent commands; run: imece agent claude' }
+
 # The service: imece app runs in the background from logon on, starts the node
 # when this machine has one, and opens no browser by itself. It is a scheduled
 # task of this user, started through wscript so no console window shows. To stop

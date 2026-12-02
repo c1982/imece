@@ -42,6 +42,9 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 echo "Installed: $dir/imece ($(git rev-parse --short HEAD)$([ -n "$(git status --porcelain)" ] && echo -dirty))"
 
+# The agent commands carry the texts of this build.
+"$dir/imece" agent --refresh || echo "Could not update the agent commands; run: $dir/imece agent claude"
+
 # Restart the service, if one is installed.
 case "$(uname -s)" in
 Darwin)

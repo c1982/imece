@@ -59,7 +59,7 @@ func cmdWait(ctx context.Context, e env, args []string) error {
 	var timeout time.Duration
 	return remote(ctx, e, "wait", args, [2]int{0, 0}, func(c *cli) {
 		c.Int64Var(&since, "since", 0, "unix time: news from then on (default: now); imece_results gives the time of its look")
-		c.DurationVar(&timeout, "timeout", 0, "give up after this long, for example 30m (default: no limit)")
+		c.DurationVar(&timeout, "timeout", time.Hour, "give up after this long; 0 for no limit")
 	}, func(ctx context.Context, c *cli, api *localapi.Client) (any, func(env), error) {
 		if since <= 0 {
 			since = time.Now().Unix()
@@ -115,7 +115,7 @@ func printWait(e env, r waitResult) {
 	case "idle":
 		fmt.Fprintln(e.stdout, "No task is open or running: nothing more can come.")
 	case "timeout":
-		fmt.Fprintf(e.stdout, "Nothing new. To wait again: imece wait --since %d\n", r.Checked)
+		fmt.Fprintf(e.stdout, "Nothing new. To wait again, run the same command with --since %d\n", r.Checked)
 	}
 	for _, n := range r.News {
 		line := fmt.Sprintf("%s  %-9s %s", n.Task, n.Kind, n.Title)
