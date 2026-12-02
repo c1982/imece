@@ -128,7 +128,7 @@ func (s *Server) registry() []tool {
 				"worker's commits come back for imece_fetch. For other files pass files.",
 			InputSchema: obj(post, "title"), run: typed(s.post)},
 		{Name: "imece_post_many", Title: "Post several tasks",
-			Description: "Give out a set of tasks in one call: the cards of a project or of one wave of it. Each card is like one " +
+			Description: "Give out a set of tasks in one call, for example the cards of a project. Each card is like one " +
 				"imece_post call and has a key; a card names the cards it needs by key in after, so you need no task ID. A card " +
 				"with after waits until those cards are accepted. If one card fails, none stays posted. Use it for more than one " +
 				"card; the results come back one task at a time through imece_results.",
