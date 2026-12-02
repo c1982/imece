@@ -23,7 +23,7 @@ To take work: on the setup page, under **Agent**, press **Start the agent**. The
 Code, which must be installed and logged in) for each task this machine takes; it needs no MCP setup. The service
 starts the node at login, not the agent: start the agent again on the page after a login.
 
-Both scripts check the sha256, keep `imece` and the stoolap library in one directory (`~/.imece/bin`; `IMECE_INSTALL_DIR` changes it), and put `imece` on PATH. Set `IMECE_VERSION` (a tag such as `v1.2.0`) to install a version that is not the latest. The other variables are at the top of each script.
+Both scripts check the sha256, keep `imece` and the stoolap library in one directory (`~/.imece/bin`; `IMECE_INSTALL_DIR` changes it), and put `imece` on PATH. Set `IMECE_VERSION` (a tag such as `v1.3.0`) to install a version that is not the latest. The other variables are at the top of each script.
 
 To remove imece (macOS and Linux), run `sh install/uninstall.sh`: it stops the service and deletes the program and the link, and keeps your network and node key. `--purge` deletes those too (it asks first; `--yes` skips the question). The node lives in `~/.imece/default`.
 
