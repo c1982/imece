@@ -123,18 +123,22 @@
     else location.hash = v;
   }
 
+  // The top menu is the same on every page of the app: Node, Dashboard, Agent log.
+  // Create and Join are in it only while this machine has no network.
   function menu() {
     const v = view();
     function item(name, label) {
       return h("a", { href: "#" + name, class: v === name ? "current" : "", "aria-current": v === name ? "page" : null }, label);
     }
+    const configured = state && state.configured;
     const dash = state && state.dashboard
       ? h("a", { href: "/dashboard" }, "Dashboard")
       : h("span", { class: "off", title: "Start the node to open the dashboard" }, "Dashboard");
-    return h("nav", { class: "menu" },
-      h("a", { href: "#", class: "brand" }, "imece"),
-      h("div", { class: "links" }, item("create", "Create"), item("join", "Join"), dash,
-        state && state.configured ? h("a", { href: "/agent" }, "Agent log") : null));
+    return h("nav", { class: "nav" },
+      h("a", { href: "#", class: "brand" }, h("span", { class: "logo", "aria-hidden": "true" }, "i"), "imece"),
+      h("div", { class: "links" }, item("", "Node"),
+        configured ? null : item("create", "Create"), configured ? null : item("join", "Join"),
+        dash, configured ? h("a", { href: "/agent" }, "Agent log") : null));
   }
 
   function start() {

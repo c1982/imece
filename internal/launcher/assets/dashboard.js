@@ -220,17 +220,21 @@
   const OFF = ["idle", "offline", "not connected"];
   function connOf(p) { return CONN[p.conn] || OFF; }
 
-  function viewNodeStrip() {
+  // The node card: who this node is, and its peers at a glance.
+  function viewNodeCard() {
     const st = S.status;
     const n = { direct: 0, relayed: 0, offline: 0 };
     S.peers.forEach(function (p) { n[connOf(p)[1]]++; });
     const part = function (cls, count, label) { return count ? h("span", { class: "part" }, h("span", { class: "dot " + cls }), count + " " + label) : null; };
-    return h("div", { class: "strip" },
-      h("span", { class: "chip", title: "This node's fingerprint" }, "Node Fingerprint:", h("span", { class: "mono val" }, st.fingerprint)),
-      h("span", { class: "chip", title: "The network's id (derived from its secret; showing it lets no one in)" }, "Network ID:", h("span", { class: "mono val" }, st.network)),
-      h("button", { type: "button", class: "chip go", title: "Show the peers", onclick: function () { showTab("peers"); } },
-        "Peers:", S.peers.length === 0 ? h("span", { class: "val" }, "none yet") :
-          h("span", { class: "val parts" }, part("ok", n.direct, "direct"), part("warn", n.relayed, "relayed"), part("idle", n.offline, "offline"))));
+    return h("section", { class: "card" },
+      h("div", { class: "card-head" }, h("span", { class: "title" }, "This node"), h("span", { class: "grow" }),
+        h("a", { class: "link-sm", href: "/", title: "Start, stop, secret" }, "Node settings")),
+      h("div", { class: "card-body" }, h("dl", { class: "kv" },
+        h("dt", null, "Fingerprint"), h("dd", { class: "mono", title: st.fingerprint }, st.fingerprint),
+        h("dt", { title: "The network's id (derived from its secret; showing it lets no one in)" }, "Network"), h("dd", { class: "mono", title: st.network }, st.network),
+        h("dt", null, "Peers"), h("dd", null, h("button", { type: "button", class: "peers", title: "Show the peers", onclick: function () { showTab("peers"); } },
+          S.peers.length === 0 ? h("span", { class: "muted" }, "none yet") :
+            h("span", { class: "parts" }, part("ok", n.direct, "direct"), part("warn", n.relayed, "relayed"), part("idle", n.offline, "offline")))))));
   }
 
   // ---------- paging and search ----------
@@ -272,7 +276,7 @@
   function searchField(key, placeholder) {
     const el = h("input", { type: "search", class: "search", placeholder: placeholder, "aria-label": placeholder });
     el.addEventListener("input", function () { ui.page[key] = 1; render(); });
-    return h("label", { class: "search-box" }, icon("search"), el);
+    return h("label", { class: "search-box", title: "Press / to search" }, icon("search"), el, h("kbd", null, "/"));
   }
   // Every word of the query must be in one of the fields (case ignored).
   function matches(q, fields) {
@@ -286,7 +290,7 @@
   // ---------- peers ----------
   const CONN_RANK = { direct: 0, relayed: 1, offline: 2 };
   function viewPeers() {
-    if (S.peers.length === 0) return h("p", { class: "muted pad" }, "No peers yet. Use “Members” → “Add a member”.");
+    if (S.peers.length === 0) return h("p", { class: "empty" }, "No peers yet. Use “Members” → “Add a member”.");
     const me = S.status.key;
     const work = {};
     const of = function (k) { return work[k] || (work[k] = { holds: 0, given: 0, done: 0 }); };
@@ -307,7 +311,7 @@
     const pg = paged("peers", peers);
     return h("div", null,
       h("div", { class: "bar" }, h("span", { class: "muted" }, (q.trim() ? peers.length + " of " : "") + S.peers.length + " peers"), peerSearch),
-      peers.length === 0 ? h("p", { class: "muted pad" }, "No peer matches the search.") :
+      peers.length === 0 ? h("p", { class: "empty" }, "No peer matches the search.") :
         h("div", { class: "scroll" }, h("table", { class: "grid" },
           h("thead", null, h("tr", null, h("th", null, "State"), h("th", null, "Name"), h("th", null, "Fingerprint"),
             h("th", null, "Last seen"), h("th", { title: "Tasks of this node they hold now" }, "Holding"),
@@ -446,17 +450,19 @@
         const rb = RANK[b.t.status] === undefined ? 4 : RANK[b.t.status];
         return ra - rb || a.i - b.i;
       }).map(function (x) { return x.t; });
-    const pick = h("select", { onchange: function (e) { ui.filter = e.target.value; ui.page.given = 1; render(); } },
-      h("option", { value: "active", selected: !all }, "active"), h("option", { value: "all", selected: all }, "all"));
+    const seg = function (value, label) {
+      return h("button", { type: "button", "aria-pressed": String(ui.filter === value), onclick: function () { ui.filter = value; ui.page.given = 1; render(); } }, label);
+    };
+    const pick = h("span", { class: "seg", role: "group", "aria-label": "Show" }, seg("active", "Active"), seg("all", "All"));
     const searching = !!q.trim();
     const pg = paged("given", tasks);
     let empty = "Nothing here. Use “Post task” to give out work.";
-    if (searching) empty = all ? "No task matches the search." : "No active task matches the search. Choose “show all” to search finished tasks too.";
+    if (searching) empty = all ? "No task matches the search." : "No active task matches the search. Choose “All” to search finished tasks too.";
     return h("div", null,
       h("div", { class: "bar" },
         h("span", { class: "muted" }, (searching ? tasks.length + " of " : "") + shown.length + (all ? " tasks" : " active")),
-        h("span", { class: "tools" }, givenSearch, h("label", { class: "inline" }, "show", pick))),
-      tasks.length === 0 ? h("p", { class: "muted pad" }, empty) :
+        h("span", { class: "tools" }, givenSearch, pick)),
+      tasks.length === 0 ? h("p", { class: "empty" }, empty) :
         h("div", { class: "scroll" }, h("table", { class: "grid" },
           h("thead", null, h("tr", null, h("th", { class: "c-tog" }), h("th", null, "Status"), h("th", null, "Task"),
             h("th", { class: "c-who" }, "Held by"), h("th", { class: "c-prog" }, "Progress"), h("th", { class: "c-when" }, "Updated"),
@@ -467,7 +473,7 @@
 
   // ---------- the other tabs ----------
   function viewTaken() {
-    if (S.jobs.length === 0) return h("p", { class: "muted pad" }, "No jobs yet.");
+    if (S.jobs.length === 0) return h("p", { class: "empty" }, "No jobs yet.");
     const q = queryOf(takenSearch);
     const jobs = S.jobs.filter(function (j) {
       const t = j.grant.task;
@@ -476,7 +482,7 @@
     const pg = paged("taken", jobs);
     return h("div", null,
       h("div", { class: "bar" }, h("span", { class: "muted" }, (q.trim() ? jobs.length + " of " : "") + S.jobs.length + " jobs"), takenSearch),
-      jobs.length === 0 ? h("p", { class: "muted pad" }, "No job matches the search.") :
+      jobs.length === 0 ? h("p", { class: "empty" }, "No job matches the search.") :
         h("div", { class: "scroll" }, h("table", { class: "grid" },
           h("thead", null, h("tr", null, h("th", null, "Status"), h("th", null, "Task"), h("th", null, "From"), h("th", null, "Feedback"), h("th", null, "Updated"))),
           h("tbody", null, pg.rows.map(function (j) {
@@ -491,7 +497,7 @@
 
   // The totals per peer are on the Peers tab.
   function viewReceipts() {
-    if (S.receipts.length === 0) return h("p", { class: "muted pad" }, "No accepted work yet.");
+    if (S.receipts.length === 0) return h("p", { class: "empty" }, "No accepted work yet.");
     const me = S.status.key;
     const pg = paged("receipts", S.receipts);
     return h("div", null,
@@ -514,7 +520,7 @@
 
   function viewEvents() {
     const evs = visibleEvents().reverse();
-    if (evs.length === 0) return h("p", { class: "muted pad" }, "Nothing has happened since the events were last cleared.");
+    if (evs.length === 0) return h("p", { class: "empty" }, "Nothing has happened since the events were last cleared.");
     const pg = paged("events", evs);
     return h("div", null,
       h("div", { class: "bar" },
@@ -525,7 +531,7 @@
           S.status.events_cleared = r.through;
           S.events = S.events.filter(function (e) { return e.id > r.through; });
           ui.page.events = 1;
-        }, "icon-text danger", "trash")),
+        }, "danger", "trash")),
       h("div", { class: "scroll" }, h("table", { class: "grid" },
         h("thead", null, h("tr", null, h("th", null, "When"), h("th", null, "Event"), h("th", null, "Task"), h("th", null, "Peer"), h("th", null, "Detail"))),
         h("tbody", null, pg.rows.map(function (e) {
@@ -585,12 +591,13 @@
   }
 
   // ---------- page ----------
-  const header = { name: h("span", null, ""), live: h("span", { class: "live" }, "connecting…") };
+  const header = { name: h("span", { class: "who" }, ""), title: h("h1", null, ""), sub: h("div", { class: "sub" }),
+    live: h("span", { class: "live", role: "status" }, h("span", { class: "dot" }), "connecting…"), agentDot: h("span", { class: "dot", hidden: true }) };
   let postDlg = null;
   let addDlg = null;
   let menu = null;
   let tabsEl = null;
-  let strip = null;
+  let nodeCard = null;
   let panel = null;
   let renderPending = false;
   let menuButton = null;
@@ -644,10 +651,14 @@
   function render() {
     if (!S.status) return;
     header.name.textContent = S.status.name;
+    header.title.textContent = S.status.name;
+    header.sub.replaceChildren(
+      h("span", null, "Network ", h("span", { class: "mono", title: S.status.network }, S.status.network)),
+      h("span", null, S.peers.length + (S.peers.length === 1 ? " peer" : " peers")));
     document.title = "imece · " + S.status.name;
     if (typing(document.getElementById("main"))) { renderPending = true; return; } // drawn once the field is left
     renderPending = false;
-    strip.replaceChildren(viewNodeStrip());
+    nodeCard.replaceChildren(viewNodeCard());
     tabsEl.replaceChildren.apply(tabsEl, TABS.map(function (t) { return tabLabel(t[0], t[1]); }));
     // Drawing the list again takes a focused search field out of the page for
     // a moment; give the focus and the cursor back.
@@ -668,8 +679,9 @@
   }
 
   function setLive(on) {
-    header.live.textContent = on ? "live" : "reconnecting…";
+    header.live.replaceChildren(h("span", { class: "dot " + (on ? "ok" : "warn") }), on ? "Live" : "Reconnecting…");
     header.live.className = "live" + (on ? " on" : "");
+    header.live.title = on ? "Changes show as they happen" : "The page lost the node's stream and tries again";
   }
 
   // ---------- the agent of the app ----------
@@ -685,41 +697,50 @@
     return m < 1 ? "under a minute" : m === 1 ? "1 minute" : m + " minutes";
   }
 
+  // The agent card: its state, the task, its last log line, and Start or Stop.
   function renderAgentBar() {
     const a = agentView.agent, bar = agentView.bar;
-    if (!a) { bar.hidden = true; return; }
+    const dotEl = header.agentDot;
+    if (!a) { bar.hidden = true; dotEl.hidden = true; return; }
     bar.hidden = false;
     const whose = a.for === "worker" ? "the worker" : "this node";
-    let dot = "idle", text;
+    let dot = "idle", phase = "Stopped", cls = a.phase, now;
     if (a.phase === "working") {
-      dot = "ok";
-      text = [h("strong", null, "Working on task " + a.task), ": " + a.title, h("span", { class: "muted" }, " · " + minutesSince(a.since) + " · " + a.tool_calls + " tool calls")];
+      dot = "ok pulse"; phase = "Working";
+      now = [h("strong", null, a.title), h("span", { class: "meta" }, " · task " + a.task + " · " + minutesSince(a.since) + " · " + a.tool_calls + " tool calls")];
     } else if (a.phase === "waiting") {
-      dot = "warn";
-      text = [h("strong", null, "Waiting for a task"), h("span", { class: "muted" }, " for " + whose + " · " + (a.done ? a.done + " handed back" : "none done yet"))];
+      dot = "warn"; phase = "Waiting";
+      now = [h("span", null, "Waiting for a task for " + whose + "."), h("span", { class: "meta" }, " " + (a.done ? a.done + " handed back so far." : "None done yet."))];
     } else if (a.last_error) {
-      dot = "bad";
-      text = [h("strong", null, "Stopped: "), a.last_error];
+      dot = "bad"; phase = "Stopped"; cls = "failed";
+      now = [h("span", { class: "err" }, a.last_error)];
     } else {
-      text = [h("strong", null, "Stopped"), h("span", { class: "muted" }, " · it does the tasks of " + whose + " when it runs")];
+      now = [h("span", { class: "meta" }, "It does the tasks of " + whose + " when it runs." + (a.node_up ? "" : " Start the " + a.for + " first."))];
     }
-    const kids = [h("span", { class: "dot " + dot }), h("span", { class: "label" }, "Agent"), h("span", { class: "state" }, text)];
-    const e = agentView.last;
-    if (e && a.phase !== "stopped") {
-      kids.push(h("span", { class: "last k-" + e.kind, title: e.text }, ago(Math.floor(e.time / 1000)) + " · " + e.kind + ": " + e.text.split("\n")[0]));
-    } else {
-      kids.push(h("span", { class: "grow" }));
-    }
+    dotEl.hidden = false;
+    dotEl.className = "dot " + dot;
+    dotEl.title = "Agent: " + phase.toLowerCase();
+    const acts = [];
     if (a.phase !== "stopped") {
-      kids.push(h("button", { type: "button", class: "chip go", disabled: agentView.busy, onclick: function () { agentAct("/agent/stop"); } }, "Stop"));
+      acts.push(h("button", { type: "button", class: "danger", disabled: agentView.busy, onclick: function () { agentAct("/agent/stop"); } }, "Stop"));
     } else if (a.node_up) {
-      kids.push(h("button", { type: "button", class: "chip go", disabled: agentView.busy, title: "Start with the settings on the Node page", onclick: function () {
+      acts.push(h("button", { type: "button", class: "primary", disabled: agentView.busy, title: "Start with the settings on the Node page", onclick: function () {
         agentAct("/agent/start", { tags: a.tags_setting || "", agent: a.agent_setting || "", command: a.command_setting || "" });
       } }, "Start"));
     }
-    kids.push(h("a", { class: "chip go", href: "/agent" }, "Open the log"));
-    bar.className = "agentbar " + a.phase;
-    bar.replaceChildren.apply(bar, kids);
+    acts.push(h("a", { class: "link-sm", href: "/agent" }, "Open the log →"));
+    const body = [h("div", { class: "agent-now" }, now)];
+    const e = agentView.last;
+    if (e && a.phase !== "stopped") {
+      body.push(h("div", { class: "agent-last k-" + e.kind, title: e.text },
+        h("span", { class: "when" }, ago(Math.floor(e.time / 1000))), h("span", { class: "kind-tag k-" + e.kind }, e.kind),
+        h("span", { class: "text" }, e.text.split("\n")[0])));
+    }
+    bar.className = "card agent-card " + cls;
+    bar.replaceChildren(
+      h("div", { class: "card-head" }, h("span", { class: "dot " + dot }), h("span", { class: "title" }, "Agent"), h("span", { class: "phase" }, phase),
+        h("span", { class: "grow" }), acts),
+      h("div", { class: "card-body" }, body));
   }
 
   async function agentAct(path, body) {
@@ -751,31 +772,45 @@
     addDlg = dialog("Add a member");
     addDlg.body.replaceChildren(viewAddMember());
     menu = h("div", { class: "menu", role: "menu", hidden: true });
-    menuButton = h("button", { type: "button", class: "icon-text", "aria-haspopup": "menu", "aria-expanded": "false", onclick: function (e) {
+    menuButton = h("button", { type: "button", "aria-haspopup": "menu", "aria-expanded": "false", onclick: function (e) {
       e.stopPropagation();
       menu.hidden = !menu.hidden;
       menuButton.setAttribute("aria-expanded", String(!menu.hidden));
     } }, icon("users"), "Members", icon("down"));
-    strip = h("div", null);
-    agentView.bar = h("div", { class: "agentbar", hidden: true, role: "status", "aria-live": "off" });
+    nodeCard = h("div", { class: "node-slot" });
+    agentView.bar = h("section", { class: "card agent-card", hidden: true, role: "status", "aria-live": "off" });
     tabsEl = h("div", { class: "tabs", role: "tablist" });
     panel = h("div", { class: "panel" });
     document.getElementById("app").replaceChildren(
-      h("header", { class: "top" },
-        h("h1", null, "imece · ", header.name), header.live, h("span", { class: "grow" }),
-        h("a", { class: "btn-link", href: "/", title: "Start, stop, secret" }, "Node"),
-        h("a", { class: "btn-link", href: "/agent", title: "What the agent of this app does" }, "Agent log"),
-        h("span", { class: "menu-wrap" }, menuButton, menu),
-        h("button", { type: "button", class: "icon-text primary", onclick: function () { postDlg.dlg.showModal(); postDlg.focus.focus(); } }, icon("plus"), "Post task")),
-      strip,
-      agentView.bar,
-      h("p", { id: "note", class: "err pad", hidden: true }),
-      h("main", { id: "main" }, tabsEl, panel),
+      h("nav", { class: "nav" },
+        h("a", { href: "/", class: "brand" }, h("span", { class: "logo", "aria-hidden": "true" }, "i"), "imece", header.name),
+        h("div", { class: "links" },
+          h("a", { href: "/", title: "Start, stop, secret" }, "Node"),
+          h("a", { href: "/dashboard", class: "current", "aria-current": "page" }, "Dashboard"),
+          h("a", { href: "/agent", title: "What the agent of this app does" }, header.agentDot, "Agent log")),
+        h("div", { class: "end" }, header.live)),
+      h("main", { id: "main" },
+        h("p", { id: "note", class: "note err", hidden: true }),
+        h("div", { class: "page-head" },
+          h("div", null, header.title, header.sub),
+          h("div", { class: "actions" },
+            h("span", { class: "menu-wrap" }, menuButton, menu),
+            h("button", { type: "button", class: "primary", onclick: function () { postDlg.dlg.showModal(); postDlg.focus.focus(); } }, icon("plus"), "Post task"))),
+        h("div", { class: "overview" }, agentView.bar, nodeCard),
+        h("section", { class: "card" }, tabsEl, panel)),
       h("div", { id: "toast", role: "status" }),
       postDlg.dlg, addDlg.dlg);
     // The menu closes on any click elsewhere and on Escape.
     document.addEventListener("click", function (e) { if (!menu.contains(e.target)) closeMenu(); });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMenu(); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") closeMenu();
+      // "/" goes to the search field of the tab, as on many sites.
+      const t = e.target;
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT"))) {
+        const box = { given: givenSearch, taken: takenSearch, peers: peerSearch }[ui.tab];
+        if (box && box.isConnected) { e.preventDefault(); box.querySelector("input").focus(); }
+      }
+    });
     // A render skipped while typing happens once the field is left.
     setInterval(function () { if (renderPending && S.status) render(); }, 2000);
   }
