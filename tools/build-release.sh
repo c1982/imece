@@ -70,7 +70,8 @@ chmod 644 "$out/$lib" "$out/LICENSE-stoolap" # the module cache's copies are rea
 	echo "secret is a member: give it only over a channel you trust."
 	echo "'imece secret' shows it; 'imece secret --new' makes a new one."
 	echo
-	echo "For an agent: imece agent claude (or cursor, codex), then /imece-todo, /imece-project, /imece-claim and /imece-claim-loop in it."
+	echo "To give work from an agent: imece agent claude (or cursor, codex), then /imece-todo or /imece-project in it."
+	echo "To take work: imece app, then start the agent on its Node page."
 	echo
 	echo "$lib is Stoolap (Apache License 2.0, see LICENSE-stoolap)."
 } >"$out/README.txt"
