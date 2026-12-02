@@ -342,6 +342,7 @@ func replay(c cmd, base, tip, onto string) (string, error) {
 type Committed struct {
 	Commit string   // its hash
 	Files  []string // the paths it changed, added or removed
+	Left   []string // new files CommitTracked did not add (as .gitignore allows)
 }
 
 // ErrNothingToCommit is returned when the work tree has no change.
@@ -352,6 +353,18 @@ var ErrNothingToCommit = errors.New("gitx: nothing to commit: the work tree has 
 // worker". It is for a worker whose agent has no shell. Hooks, signing and
 // file-system monitors are off: the repository came from another member.
 func Commit(workRepo, message string) (Committed, error) {
+	return commit(workRepo, message, false)
+}
+
+// CommitTracked is Commit for the changes to tracked files only: new files
+// stay out of the commit, and Left names them. It is for a clone where the
+// agent made its own commits: a new file it did not commit is most often one
+// that a tool of the machine made (an import, a cache), not part of the work.
+func CommitTracked(workRepo, message string) (Committed, error) {
+	return commit(workRepo, message, true)
+}
+
+func commit(workRepo, message string, tracked bool) (Committed, error) {
 	if strings.TrimSpace(message) == "" {
 		return Committed{}, errors.New("gitx: a commit needs a message")
 	}
@@ -360,16 +373,28 @@ func Commit(workRepo, message string) (Committed, error) {
 		"GIT_COMMITTER_NAME=imece worker", "GIT_COMMITTER_EMAIL=worker@imece.invalid",
 	}}
 	safe := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false"}
-	if _, err := c.git(append(safe, "add", "--all")...); err != nil {
+	add := "--all"
+	if tracked {
+		add = "--update"
+	}
+	if _, err := c.git(append(safe, "add", add)...); err != nil {
 		return Committed{}, err
+	}
+	var left []string
+	if tracked {
+		others, err := c.git("ls-files", "--others", "--exclude-standard", "-z")
+		if err != nil {
+			return Committed{}, err
+		}
+		left = splitZ(others)
 	}
 	changed, err := c.git("diff", "--cached", "--name-only", "-z")
 	if err != nil {
 		return Committed{}, err
 	}
-	files := strings.Split(strings.TrimRight(changed, "\x00"), "\x00")
+	files := splitZ(changed)
 	if changed == "" {
-		return Committed{}, ErrNothingToCommit
+		return Committed{Left: left}, ErrNothingToCommit
 	}
 	// The message goes on stdin, so no text of it is read as an option.
 	withMsg := c
@@ -378,5 +403,13 @@ func Commit(workRepo, message string) (Committed, error) {
 		return Committed{}, err
 	}
 	head, err := c.line("rev-parse", "HEAD")
-	return Committed{Commit: head, Files: files}, err
+	return Committed{Commit: head, Files: files, Left: left}, err
+}
+
+// splitZ splits the NUL-separated output of git; empty output is no path.
+func splitZ(out string) []string {
+	if out = strings.TrimRight(out, "\x00"); out == "" {
+		return nil
+	}
+	return strings.Split(out, "\x00")
 }

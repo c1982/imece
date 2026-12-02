@@ -101,11 +101,17 @@ case ":$PATH:" in
 	;;
 esac
 
+exe=$dir/imece
+
+# An update brings new texts for the agents: write again the /imece-todo and
+# /imece-project commands where an earlier imece wrote them. A first install
+# has none, and this does nothing.
+"$exe" agent --refresh || echo "Could not update the agent commands; run: imece agent claude"
+
 # The service: imece app runs in the background from login on, starts the node
 # when this machine has one, and opens no browser by itself. It is a service of
 # this user (no root). To stop it: launchctl bootout gui/$(id -u)/com.imece.app
 # (macOS), systemctl --user stop imece (Linux).
-exe=$dir/imece
 case "$(uname -s)" in
 Darwin)
 	agents=$HOME/Library/LaunchAgents

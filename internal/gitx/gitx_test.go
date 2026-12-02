@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -357,5 +358,27 @@ func TestCommitRecordsTheWorkTreeWithoutHooks(t *testing.T) {
 	}
 	if _, err := Commit(dir, "  "); err == nil {
 		t.Fatal("an empty message was accepted")
+	}
+}
+
+func TestCommitTrackedLeavesNewFilesOut(t *testing.T) {
+	need(t)
+	dir := newRepo(t)
+	write(t, dir, "README.md", "changed\n")
+	write(t, dir, "Assets/Tool.meta", "made by a tool\n")
+	before := g(t, dir, "status", "--porcelain")
+	got, err := CommitTracked(dir, "tracked only")
+	if err != nil {
+		t.Fatalf("%v (status before: %q)", err, before)
+	}
+	if strings.Join(got.Left, " ") != "Assets/Tool.meta" || slices.Contains(got.Files, "Assets/Tool.meta") || !slices.Contains(got.Files, "README.md") {
+		t.Fatalf("commit: %+v", got)
+	}
+	if st := g(t, dir, "status", "--porcelain", "--untracked-files=all"); st != "?? Assets/Tool.meta" {
+		t.Fatalf("status after: %q", st)
+	}
+	again, err := CommitTracked(dir, "again")
+	if err != ErrNothingToCommit || strings.Join(again.Left, " ") != "Assets/Tool.meta" {
+		t.Fatalf("nothing tracked to commit: %+v %v", again, err)
 	}
 }

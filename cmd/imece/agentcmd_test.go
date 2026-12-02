@@ -135,3 +135,47 @@ func TestPromptsCopiesAndAgentUsesThem(t *testing.T) {
 		t.Fatalf("imece-todo.md:\n%s", todo)
 	}
 }
+
+// An update runs imece agent --refresh: it writes the commands again for the
+// clients that have them from imece, and leaves the others alone.
+func TestAgentRefreshWritesOnlyWhereImeceWrote(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	node := filepath.Join(t.TempDir(), "node")
+
+	if code, out, msg := exec(t, "agent", "--refresh"); code != 0 || out != "" {
+		t.Fatalf("refresh with no client set up: %d %q %s", code, out, msg)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
+		t.Fatal("refresh made a directory for a client the user never set up")
+	}
+	if code, _, msg := exec(t, "agent", "claude", "--dir", node); code != 0 {
+		t.Fatalf("agent claude: %d %s", code, msg)
+	}
+	todo := filepath.Join(home, ".claude", "commands", "imece-todo.md")
+	if err := os.WriteFile(todo, []byte(mcp.AgentMark+" -->\nan old text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A file of the user's own with the name of a command stays.
+	own := filepath.Join(home, ".codex", "prompts", "imece-todo.md")
+	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, msg := exec(t, "agent", "--refresh")
+	if code != 0 || !strings.Contains(out, "wrote "+todo) || strings.Contains(out, "codex") || strings.Contains(out, "cursor") || strings.Contains(out, "mcp add") {
+		t.Fatalf("refresh: %d %q %s", code, out, msg)
+	}
+	if got, _ := os.ReadFile(todo); strings.Contains(string(got), "an old text") || !strings.Contains(string(got), "imece wait") {
+		t.Fatalf("imece-todo.md was not written again: %s", got)
+	}
+	if got, _ := os.ReadFile(own); string(got) != "mine\n" {
+		t.Fatalf("the user's own file changed: %q", got)
+	}
+	if code, _, _ := exec(t, "agent", "--refresh", "claude"); code != 2 {
+		t.Fatalf("--refresh with a client: %d", code)
+	}
+}

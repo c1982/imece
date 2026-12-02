@@ -270,6 +270,7 @@ func (s *Server) results(ctx context.Context, a resultsArgs) (string, error) {
 	wait := time.Duration(min(max(a.WaitSeconds, 0), 50)) * time.Second
 	deadline := time.Now().Add(wait)
 	for {
+		checked := time.Now().Unix()
 		waiting, err := s.api.Tasks(ctx, queue.Submitted, queue.Blocked, queue.Open)
 		if err != nil {
 			return "", err
@@ -286,7 +287,11 @@ func (s *Server) results(ctx context.Context, a resultsArgs) (string, error) {
 				return "", err
 			}
 			s.markShown(fresh)
-			return renderResults(fresh, old, pending, s.names(ctx)), nil
+			text := renderResults(fresh, old, pending, s.names(ctx))
+			if len(pending) > 0 && s.waitCmd != "" {
+				text += fmt.Sprintf("\nTo wait with no call, run this shell command in the background; it ends when something new comes, then call imece_results: %s --since %d", s.waitCmd, checked)
+			}
+			return text, nil
 		}
 		select {
 		case <-ctx.Done():

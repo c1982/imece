@@ -45,6 +45,7 @@ func init() {
 		"reject":   {"reject a submitted result", "<id> --reason TEXT", cmdReject},
 		"reopen":   {"reopen a blocked or cancelled task", "<id> [--body TEXT]", cmdReopen},
 		"cancel":   {"cancel a task", "<id>", cmdCancel},
+		"wait":     {"wait until a result, a question or a release comes for your decision (run it in the background)", "[--since UNIX] [--timeout 1h]", cmdWait},
 		"stale":    {"list stale results, or adopt one", "[--adopt ID]", cmdStale},
 		"jobs":     {"list the tasks you took", "", cmdJobs},
 		"receipts": {"list receipts", "", cmdReceipts},
@@ -55,7 +56,7 @@ func init() {
 		"app":      {"run the web page (setup, dashboard, secret) and the node it starts; opens in the browser; also the service the installer sets up", "[--no-open] [--start] [--attach] [--port 7810] [--local-port 7811]", cmdApp},
 		"mcp":      {"run the MCP server on stdio (for an agent)", "", cmdMCP},
 		"prompts":  {"list the texts imece gives an agent, or copy built-in ones to ~/.imece/prompts to change them", "[NAME...]", cmdPrompts},
-		"agent":    {"add the /imece-todo and /imece-project commands to an agent", "<claude|cursor|codex>", cmdAgent},
+		"agent":    {"add the /imece-todo and /imece-project commands to an agent; --refresh writes them again where they are (for updates)", "<claude|cursor|codex> | --refresh", cmdAgent},
 	}
 }
 

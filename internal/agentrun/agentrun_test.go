@@ -258,6 +258,61 @@ echo '{"action":"submit","summary":"Added a line."}' > "$W/imece-result.json"`))
 	waitFor(t, "the next wait", func() bool { st := f.r.Status(); return st.Phase == PhaseWaiting && st.Done == 1 })
 }
 
+// An agent that made its own commits chose its files: imece commits only the
+// changes to tracked files it left, keeps the new files out of the result
+// (a tool of the machine often makes them) and names them for the owner.
+func TestNewFilesStayOutWhenTheAgentCommitted(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	mark := filepath.Join(t.TempDir(), "workdir")
+	f := setup(t, fakeClaude(t, `echo "$W" > "`+mark+`"
+cd "$W/repo"
+echo "two" >> a.txt
+git -c user.name=a -c user.email=a@a commit -q -am "the work"
+echo "three" >> a.txt
+echo "junk" > Tool.meta
+echo '{"action":"submit","summary":"Added lines."}' > "$W/imece-result.json"`))
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"}} {
+		if args[0] == "add" {
+			if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("one\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	task, err := f.owner.Client.PostWith(context.Background(), localapi.PostRequest{NewTask: localapi.NewTask{Title: "add lines", Body: "Add lines to a.txt."},
+		Repo: &localapi.RepoArg{Dir: repo, Scope: "snapshot"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := submission(t, f.task(t, task.ID, queue.Submitted))
+	if !strings.Contains(sub.Summary, "Added lines.") || !strings.Contains(sub.Summary, "left 1 new file(s)") || !strings.Contains(sub.Summary, "Tool.meta") {
+		t.Fatalf("summary: %q", sub.Summary)
+	}
+	raw, err := os.ReadFile(mark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := filepath.Join(strings.TrimSpace(string(raw)), "repo")
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", clone}, args...)...).Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if got := git("status", "--porcelain"); got != "?? Tool.meta" {
+		t.Fatalf("the clone after the commit: %q", got)
+	}
+	if got := git("show", "HEAD:a.txt"); got != "one\ntwo\nthree" {
+		t.Fatalf("imece's commit did not take the tracked change: %q", got)
+	}
+}
+
 // An agent that ends without handing the task back gets one more run with a
 // note; after the second, the runner stops: the node holds the task.
 func TestAnAgentThatDoesNotFinishStopsTheRunner(t *testing.T) {

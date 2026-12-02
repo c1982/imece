@@ -11,7 +11,7 @@ Give work to the imece network for me{{REQUEST}}
    - inputs: files (local files) or repo (a git repository; scope snapshot unless the worker needs the history). Use repo with remote or url only if I asked for it and the base commit is pushed. With remote or url, give branch if the worker must push its work to the remote; the worker then uses git on that remote as the work needs.
 4. Show me the cards in short (title, one line on what it asks, inputs, order) and wait for my yes before posting, unless I already told you to post them at once.
 5. Post the cards: imece_post for one, imece_post_many for several. Tell me the IDs.
-6. Follow them: call imece_results with wait_seconds 50, again and again, and for each item:
+6. Follow them. {{> wait-rule}} For each item:
    - a submitted result: read the summary; imece_outputs brings its files into a new directory, imece_fetch brings its commits into the repository. Check them against the card. imece_accept if it does what the card asked, otherwise imece_reject with a reason the next worker can act on. An accepted task is final (no reopen, no cancel), so check first.
    - a blocked task: answer its question with imece_reopen, or ask me if only I can answer it. {{> reopen-rule}}
    - a card that you rejected two times: do not reject it again. Tell me what is wrong and ask me what to do.

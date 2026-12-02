@@ -196,6 +196,7 @@ func cmdMCP(ctx context.Context, e env, args []string) error {
 	if bin, err := os.Executable(); err == nil {
 		if dir, err = filepath.Abs(dir); err == nil {
 			srv.SetStartCommand(fmt.Sprintf("%q node --dir %q", bin, dir))
+			srv.SetWaitCommand(fmt.Sprintf("%q wait --dir %q", bin, dir))
 			if home, err := os.UserHomeDir(); err == nil {
 				srv.SetAgentFiles(agentFiles(home, bin, dir))
 			}

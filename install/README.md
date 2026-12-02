@@ -16,7 +16,8 @@ Windows (x86-64), in PowerShell:
 Both scripts add a shortcut named imece that opens the page again (`~/Applications/imece.app` on macOS, an application-menu entry on Linux, a Start-menu entry on Windows). They also start `imece app` as a background service of the user (a LaunchAgent on macOS, a systemd user service on Linux, a scheduled task at logon on Windows), so it comes back at every login and starts the node when the machine has one. When they are done they open the setup page in the browser (`imece app --attach`); set `IMECE_NO_OPEN=1` to skip that. To stop it: `launchctl bootout gui/$(id -u)/com.imece.app` (macOS), `systemctl --user stop imece` (Linux), `Stop-ScheduledTask -TaskName imece` (Windows).
 
 To give work from your agent: `imece agent claude` (or `cursor`, `codex`). It prints the MCP address
-(`http://127.0.0.1:7810/mcp`) and the token to add; the token is in `mcp.token` in the node directory.
+(`http://127.0.0.1:7810/mcp`) and the token to add; the token is in `mcp.token` in the node directory. Run once: an
+update (these scripts again, or `brew upgrade`) writes the commands again with the new texts (`imece agent --refresh`).
 
 To take work: on the setup page, under **Agent**, press **Start the agent**. The app then runs a coding agent (Claude
 Code, which must be installed and logged in) for each task this machine takes; it needs no MCP setup. The service

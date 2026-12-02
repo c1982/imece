@@ -49,6 +49,8 @@ type Server struct {
 	tools   []tool
 	// startCmd is the shell command that starts the node; empty if unknown.
 	startCmd string
+	// waitCmd is the shell command that waits for news; empty if unknown.
+	waitCmd string
 	// notRunning, if set, is what a tool says when the node is down, in place
 	// of the text that tells the agent to start it (the app runs the node).
 	notRunningText string
@@ -78,6 +80,10 @@ func New(api *localapi.Client, version string) *Server {
 // SetStartCommand sets the shell command (imece node ...) that a tool's error
 // tells an agent to run when the node is not running.
 func (s *Server) SetStartCommand(cmd string) { s.startCmd = cmd }
+
+// SetWaitCommand sets the shell command (imece wait ...) that imece_results
+// offers for a wait in the background; "" offers none.
+func (s *Server) SetWaitCommand(cmd string) { s.waitCmd = cmd }
 
 // SetTextsDir sets the directory of the files that replace the built-in
 // texts (see Texts); "" uses only the built-in ones.

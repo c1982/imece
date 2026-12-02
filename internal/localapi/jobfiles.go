@@ -93,11 +93,19 @@ func (s *Server) commit(_ context.Context, r *http.Request, in CommitRequest) (C
 	if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
 		return CommitResponse{}, badRequest{errors.New("this job has no repository clone: the task carries none, or its inputs were not fetched yet")}
 	}
-	c, err := gitx.Commit(repo, in.Message)
+	commit := gitx.Commit
+	if in.Tracked {
+		commit = gitx.CommitTracked
+	}
+	c, err := commit(repo, in.Message)
+	if in.Tracked && errors.Is(err, gitx.ErrNothingToCommit) {
+		// The new files the agent left still matter to the caller.
+		return CommitResponse{Left: c.Left}, nil
+	}
 	if err != nil {
 		return CommitResponse{}, badRequest{err}
 	}
-	return CommitResponse{Commit: c.Commit, Files: c.Files}, nil
+	return CommitResponse{Commit: c.Commit, Files: c.Files, Left: c.Left}, nil
 }
 
 // ErrStillCloning is returned while a remote repository is being cloned for a

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"imece/internal/launcher"
@@ -83,8 +84,20 @@ func agentFiles(home, bin, dir string) map[string]string {
 
 func cmdAgent(_ context.Context, e env, args []string) error {
 	c := newCLI("agent", e, false)
+	var refresh bool
+	c.BoolVar(&refresh, "refresh", false, "write again the commands of every client that has them from imece; for update scripts")
 	if err := c.parse(args); err != nil {
 		return err
+	}
+	if refresh {
+		if err := c.positional(0, 0); err != nil {
+			return err
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		return refreshAgents(e, home)
 	}
 	if err := c.positional(1, 1); err != nil {
 		return err
@@ -112,6 +125,30 @@ func cmdAgent(_ context.Context, e env, args []string) error {
 	if removeOwn(filepath.Join(dir, retiredBrief)) {
 		fmt.Fprintf(e.stdout, "removed %s (the imece app runs the agent now)\n", filepath.Join(dir, retiredBrief))
 	}
+	if err := writeAgentCommands(e, ac, home, texts); err != nil {
+		return err
+	}
+	token, err := launcher.MCPToken(dir)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "\n"+ac.connect, bin, dir, launcher.MCPURL(dir), token)
+	fmt.Fprintf(e.stdout, "The token (in %s, for you only) opens the MCP address and nothing else.\n", filepath.Join(dir, launcher.MCPTokenFile))
+	var calls []string
+	for _, cmd := range agentCommands {
+		calls = append(calls, fmt.Sprintf(ac.call, cmd.name))
+	}
+	list := calls[0]
+	if n := len(calls); n > 1 {
+		list = strings.Join(calls[:n-1], ", ") + " and " + calls[n-1]
+	}
+	fmt.Fprintf(e.stdout, "\nThen, in the agent: %s.\nTo take work on this machine, start the agent in the imece app (imece app); it needs no MCP.\n", list)
+	return nil
+}
+
+// writeAgentCommands writes the commands of one client and removes the
+// retired ones that imece wrote.
+func writeAgentCommands(e env, ac agentClient, home string, texts mcp.Texts) error {
 	target := filepath.Join(home, filepath.FromSlash(ac.dir))
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		return err
@@ -134,20 +171,32 @@ func cmdAgent(_ context.Context, e env, args []string) error {
 			fmt.Fprintf(e.stdout, "removed %s (retired)\n", path)
 		}
 	}
-	token, err := launcher.MCPToken(dir)
-	if err != nil {
-		return err
+	return nil
+}
+
+// refreshAgents writes the commands again for each client that has one from
+// imece already, so an update brings the new texts. A client the user never
+// set up is left alone, and so is a file of the user's own.
+func refreshAgents(e env, home string) error {
+	names := make([]string, 0, len(agentClients))
+	for name := range agentClients {
+		names = append(names, name)
 	}
-	fmt.Fprintf(e.stdout, "\n"+ac.connect, bin, dir, launcher.MCPURL(dir), token)
-	fmt.Fprintf(e.stdout, "The token (in %s, for you only) opens the MCP address and nothing else.\n", filepath.Join(dir, launcher.MCPTokenFile))
-	var calls []string
-	for _, cmd := range agentCommands {
-		calls = append(calls, fmt.Sprintf(ac.call, cmd.name))
+	sort.Strings(names)
+	texts := mcp.Texts{Dir: textsDir()}
+	for _, name := range names {
+		ac := agentClients[name]
+		ours := false
+		for _, cmd := range agentCommands {
+			old, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(ac.dir), cmd.name+".md"))
+			ours = ours || (err == nil && bytes.Contains(old, []byte(agentMark)))
+		}
+		if !ours {
+			continue
+		}
+		if err := writeAgentCommands(e, ac, home, texts); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
 	}
-	list := calls[0]
-	if n := len(calls); n > 1 {
-		list = strings.Join(calls[:n-1], ", ") + " and " + calls[n-1]
-	}
-	fmt.Fprintf(e.stdout, "\nThen, in the agent: %s.\nTo take work on this machine, start the agent in the imece app (imece app); it needs no MCP.\n", list)
 	return nil
 }
