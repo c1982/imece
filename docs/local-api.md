@@ -48,7 +48,7 @@ All paths start with `/local/v1`. `{id}` is a task ID in this node's queue; `{ow
 | `GET /jobs` | | the tasks this node took, newest first |
 | `POST /next` | `{tags?, wait_seconds?}` (0 to 50) | `{job}`, `null` when no work turned up |
 | `POST /jobs/{owner}/{task}/heartbeat` | `{note?}` | `{lease_until}` |
-| `POST /jobs/{owner}/{task}/commit` | `{message}` | `{commit, files[]}`: every change in the job's clone (`<work dir>/repo`) as one commit by "imece worker", hooks off; 400 if the job has no clone or nothing changed, 404 if the job is not running |
+| `POST /jobs/{owner}/{task}/commit` | `{message, tracked?}` | `{commit, files[], left[]?}`: every change in the job's clone (`<work dir>/repo`) as one commit by "imece worker", hooks off. With `tracked`, only the changes to tracked files: new files stay out and `left` names them, and a tree with nothing to commit gives `{left}` with no `commit`. 400 if the job has no clone or (without `tracked`) nothing changed, 404 if the job is not running |
 | `POST /jobs/{owner}/{task}/submit` | `{summary, outputs, effort{seconds, tokens}, files?, repo?}` (see "Files") | `{job}` |
 | `POST /jobs/{owner}/{task}/block` | `{question}` | `{}` |
 | `POST /jobs/{owner}/{task}/release` | `{reason}` (required) | `{}`; the owner does not give the task to this node again until it reopens it |

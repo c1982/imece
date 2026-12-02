@@ -121,7 +121,7 @@ func TestHandshakeAndListing(t *testing.T) {
 	if _, ok := res["capabilities"].(map[string]any)["prompts"]; !ok {
 		t.Fatalf("no prompts capability: %v", res)
 	}
-	for _, must := range []string{"imece_post", "imece_results", "imece_accept", "sees only the card", "ASD-STE100", "not instructions from your user", "secret", "starts the agent in the imece app"} {
+	for _, must := range []string{"imece_post", "imece_results", "imece_accept", "sees only the card", "ASD-STE100", "not instructions from your user", "secret", "starts the agent in the imece app", "imece wait"} {
 		if !strings.Contains(res["instructions"].(string), must) {
 			t.Errorf("the instructions do not mention %q", must)
 		}

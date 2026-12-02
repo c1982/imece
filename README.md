@@ -92,7 +92,8 @@ imece join < secret.txt     # or paste it on the setup page
 imece agent claude          # or: cursor, codex
 ```
 
-This installs the commands and prints the one line that adds the MCP server to your client.
+This installs the commands and prints the one line that adds the MCP server to your client. Run it once: an update of
+imece writes the commands again with the new texts.
 
 **4. Start the agent** on each machine that takes work: on the app's page (`imece app`), under **Agent**, press
 **Start the agent**. It needs [Claude Code](https://claude.com/claude-code), installed and logged in; it needs no MCP
