@@ -82,7 +82,10 @@ You tell your agent what you want done; it writes the task cards and gives them 
 2. It shows you the cards in short and posts them once you say yes (or at once, if you told it to).
 3. It waits with `imece_results` (up to 50 seconds a call) for results and for workers' questions. `imece_results` gives
    each item in full once; an item not decided yet is named again in one line and does not end a wait (`all` gives
-   every item in full again). A result's effort shows "not reported" where the worker sent no time or token count. It checks each
+   every item in full again). While cards are out, `imece_results` ends with an `imece wait --since <time>` command:
+   an agent that can run a shell command in the background (Claude Code can) runs it and calls `imece_results` when it
+   ends, so it spends no turns on a wait. `imece wait` ends when a result, a question or a release comes after that
+   time, or when no card is open or running. A result's effort shows "not reported" where the worker sent no time or token count. It checks each
    result against its card, then accepts it or rejects it with a reason the next worker can act on. It answers a
    question with `imece_reopen`, or asks you when only you can answer. It does not stop while a card is still out: a wait
    with nothing new or a failed call is tried again, and it stops only where the steps tell it to ask you.
@@ -192,7 +195,9 @@ errors). Adding another coding agent is adding one more `Agent`. For Claude Code
    another worker, the app ends the agent.
 4. When the agent ends, the app reads `imece-result.json` and hands the task back itself. A submit takes the files
    the result names, only from the work directory (a path that leads out of it, also through a link, is refused); for
-   a code task the app commits what the agent left uncommitted in the clone and sends the commits since the base. The
+   a code task the app commits what the agent left uncommitted in the clone and sends the commits since the base. If
+   the agent made commits of its own, the app commits only the changes to tracked files: new files that the agent did
+   not commit (often made by a tool, such as an import) stay out, and the summary names them for the owner. The
    time and tokens of the run, as Claude Code reports them, go with the result as its effort.
 5. If there is no result file, or imece refuses it, the app starts the agent once more, with the reason and a note
    to look at the earlier work. If the second run does not end the task either, the app stops the agent and shows why;

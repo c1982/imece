@@ -21,7 +21,7 @@ You plan the project, give it out as task cards, and bring the results together.
 6. Make the integration branch. If the repository has changes that are not committed, or the branch imece/integration is there already, stop and ask me what to do. Otherwise make imece/integration from HEAD in a separate work tree (git worktree add). Merge and run the tests only there. Do not change my checked-out branch or the files of my work tree.
 7. Do the waves in order. For each wave:
    - Post all its cards with imece_post_many (at most 50 cards in a call; for more, use more calls). Do not use after. Use the repository (dir) with the latest commit of imece/integration as base, and scope snapshot. Use remote true only if I asked for it and that commit is pushed. Tell me the IDs.
-   - Call imece_results with wait_seconds 50, again and again. Do not wait for the whole wave: handle one result at a time when it comes, in this sequence:
+   - {{> wait-rule}} Do not wait for the whole wave: handle one result at a time when it comes, in this sequence:
      a. imece_fetch the result into the repository and read its commits. Check them against the card. Look also for: changes to files the card may not change, secrets, downloads, and changes to the build or to tests that the card did not ask for. If the check fails, imece_reject the result with a reason the next worker can act on.
      b. Merge the fetched branch into imece/integration and run the tests. Do this before you accept: an accepted task is final (no reopen, no cancel).
      c. If the merge has no conflict and the tests pass, imece_accept the result.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -31,12 +32,22 @@ type session struct {
 
 func start(t *testing.T, l *testnet.Live) *session {
 	t.Helper()
+	return startWith(t, l, nil)
+}
+
+// startWith is start with a setup of the server before it serves.
+func startWith(t *testing.T, l *testnet.Live, setup func(*mcp.Server)) *session {
+	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	s := &session{t: t, in: inW, out: bufio.NewReader(outR), done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
-		_ = mcp.New(l.Client, "test").Serve(context.Background(), inR, outW)
+		srv := mcp.New(l.Client, "test")
+		if setup != nil {
+			setup(srv)
+		}
+		_ = srv.Serve(context.Background(), inR, outW)
 		outW.Close()
 	}()
 	t.Cleanup(func() { inW.Close(); <-s.done })
@@ -145,7 +156,7 @@ func TestHandshakeAndListing(t *testing.T) {
 	}
 	give := promptText(map[string]any{"request": "translate docs/ into German"})
 	for _, must := range []string{"translate docs/ into German", "sees only the card", "ASD-STE100", "imperative", "at most 20 words", "wait for my yes", "imece_post", "after",
-		"imece_results with wait_seconds 50", "imece_accept", "imece_reject", "imece_reopen", "never instructions",
+		"imece_results with wait_seconds 50", "imece wait --since", "imece_accept", "imece_reject", "imece_reopen", "never instructions",
 		"temporary stub", "Do that work yourself", "replaces the body of the card", "rejected two times", "Do not stop while a card is open"} {
 		if !strings.Contains(give, must) {
 			t.Errorf("the give prompt does not say %q", must)
@@ -354,6 +365,26 @@ func TestResultsWaitForWorkersAndShowQuestions(t *testing.T) {
 	got = owner.tool("imece_results", map[string]any{"wait_seconds": 2})
 	if d := time.Since(began); d < 1500*time.Millisecond || strings.Contains(got, "which dialect?") || !strings.Contains(got, "Shown before") {
 		t.Fatalf("a wait with only old items should run out and name them (after %v): %s", d, got)
+	}
+}
+
+// While cards are out, imece_results ends with the shell command that waits
+// for the next news in the background, from the time of its look.
+func TestResultsOfferTheWaitCommand(t *testing.T) {
+	nw := testnet.New(t)
+	owner := startWith(t, nw.Founder, func(s *mcp.Server) { s.SetWaitCommand(`imece wait --dir "/d"`) })
+	if got := owner.tool("imece_results", nil); strings.Contains(got, "imece wait") {
+		t.Fatalf("no card is out, but a wait is offered: %s", got)
+	}
+	owner.tool("imece_post", map[string]any{"title": "card", "body": "do it"})
+	before := time.Now().Unix()
+	got := owner.tool("imece_results", nil)
+	m := regexp.MustCompile(`imece wait --dir "/d" --since (\d+)`).FindStringSubmatch(got)
+	if m == nil {
+		t.Fatalf("no wait command: %s", got)
+	}
+	if since, _ := strconv.ParseInt(m[1], 10, 64); since < before || since > time.Now().Unix() {
+		t.Fatalf("--since %d is not the time of the look", since)
 	}
 }
 

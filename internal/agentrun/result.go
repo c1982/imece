@@ -128,9 +128,17 @@ func handBack(ctx context.Context, api *localapi.Client, job node.Job, in locala
 		req.Files = append(req.Files, localapi.FileArg{Path: path, Name: name})
 	}
 	if in.RepoDir != "" {
-		// What the agent left uncommitted is part of its work.
-		if _, err := api.Commit(ctx, owner, id, "imece: the work of task "+id); err != nil && !strings.Contains(err.Error(), "nothing to commit") {
+		// What the agent left uncommitted is part of its work. An agent that
+		// made its own commits chose its files: imece then adds only the
+		// changes to tracked files, and names the new files it left out, as
+		// a tool of the machine (an import, a cache) often makes them.
+		tracked := madeCommits(in.RepoDir, in.Base)
+		c, err := api.CommitWith(ctx, owner, id, localapi.CommitRequest{Message: "imece: the work of task " + id, Tracked: tracked})
+		if err != nil && !strings.Contains(err.Error(), "nothing to commit") {
 			return "", fmt.Errorf("cannot commit the work in the clone: %v", err)
+		}
+		if note := leftOut(c.Left); note != "" {
+			req.Result.Summary += note
 		}
 		if hasCommits(in.RepoDir, in.Base) {
 			req.Repo = &localapi.WorkRepo{Dir: in.RepoDir}
@@ -144,6 +152,38 @@ func handBack(ctx context.Context, api *localapi.Client, job node.Job, in locala
 		return "submitted; the owner cannot be reached, so the result goes when it is back", nil
 	}
 	return "submitted; the owner decides", nil
+}
+
+// leftOutMax is how many left-out files the note names.
+const leftOutMax = 20
+
+// leftOut is the note for the owner about the new files that imece did not
+// commit; empty when there are none.
+func leftOut(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	shown := files[:min(len(files), leftOutMax)]
+	more := ""
+	if n := len(files) - len(shown); n > 0 {
+		more = fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Sprintf("\n\n[imece] The agent made its own commits and left %d new file(s) that it did not commit. They are not in the result: %s%s.",
+		len(files), strings.Join(shown, ", "), more)
+}
+
+// madeCommits tells whether the agent committed since base; false when that
+// cannot be told, so imece commits every change, as before.
+func madeCommits(repo, base string) bool {
+	if base == "" {
+		return false
+	}
+	out, err := exec.Command("git", "-C", repo, "rev-list", "--count", base+"..HEAD").Output()
+	if err != nil {
+		return false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	return err == nil && n > 0
 }
 
 // hasCommits tells whether the clone has commits since base; true when that

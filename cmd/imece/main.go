@@ -45,6 +45,7 @@ func init() {
 		"reject":   {"reject a submitted result", "<id> --reason TEXT", cmdReject},
 		"reopen":   {"reopen a blocked or cancelled task", "<id> [--body TEXT]", cmdReopen},
 		"cancel":   {"cancel a task", "<id>", cmdCancel},
+		"wait":     {"wait until a result, a question or a release comes for your decision (run it in the background)", "[--since UNIX] [--timeout 30m]", cmdWait},
 		"stale":    {"list stale results, or adopt one", "[--adopt ID]", cmdStale},
 		"jobs":     {"list the tasks you took", "", cmdJobs},
 		"receipts": {"list receipts", "", cmdReceipts},

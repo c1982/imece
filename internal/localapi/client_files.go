@@ -80,7 +80,12 @@ func (c *Client) Inputs(ctx context.Context, owner identity.PublicKey, task stri
 
 // Commit commits the changes in a running job's repository clone.
 func (c *Client) Commit(ctx context.Context, owner identity.PublicKey, task, message string) (CommitResponse, error) {
-	return post[CommitResponse](c, ctx, jobPath(owner, task, "commit"), CommitRequest{Message: message})
+	return c.CommitWith(ctx, owner, task, CommitRequest{Message: message})
+}
+
+// CommitWith is Commit with the options of CommitRequest.
+func (c *Client) CommitWith(ctx context.Context, owner identity.PublicKey, task string, req CommitRequest) (CommitResponse, error) {
+	return post[CommitResponse](c, ctx, jobPath(owner, task, "commit"), req)
 }
 
 // SubmitWith hands in a result together with local files and the worker's

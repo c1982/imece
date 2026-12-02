@@ -73,12 +73,17 @@ type SubmitRequest struct {
 // CommitRequest asks the node to commit the work tree of a job's clone.
 type CommitRequest struct {
 	Message string `json:"message"`
+	// Tracked commits the changes to tracked files only; new files stay out
+	// and the response names them in Left. With Tracked, a work tree with
+	// nothing to commit is no error: the response has no Commit.
+	Tracked bool `json:"tracked,omitempty"`
 }
 
 // CommitResponse is the commit made in a job's clone.
 type CommitResponse struct {
 	Commit string   `json:"commit"`
 	Files  []string `json:"files"`
+	Left   []string `json:"left,omitempty"`
 }
 
 // InputsResponse says where a job's inputs are. RepoDir and Base are set when
