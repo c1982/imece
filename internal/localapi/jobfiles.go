@@ -60,6 +60,12 @@ func (s *Server) inputs(ctx context.Context, r *http.Request, _ empty) (InputsRe
 		if err := s.cloneRemote(ctx, rt, j.Grant.Task.Scope != proto.ScopeFull, repo); err != nil {
 			return resp, err
 		}
+		if rt.Tip {
+			// The clone pinned the base: the head of the branch when it was made.
+			if rt.Base, err = gitx.Head(repo, gitx.BaseRef); err != nil {
+				return resp, fmt.Errorf("the clone of %s names no base commit: %w", rt.URL, err)
+			}
+		}
 		resp.RepoDir, resp.Base = repo, rt.Base
 		resp.Remote, resp.Branch, resp.BaseBranch = rt.URL, rt.Branch, rt.BaseBranch
 		return resp, nil
@@ -151,7 +157,11 @@ func (s *Server) cloneRemote(ctx context.Context, rt remoteTask, shallow bool, d
 			}()
 			err := os.MkdirAll(filepath.Dir(dest), 0o700)
 			if err == nil {
-				err = gitx.CloneRemote(cctx, rt.URL, rt.Base, shallow, dest, rt.Branch)
+				from := rt.Base
+				if rt.Tip {
+					from = gitx.BranchHead(rt.BaseBranch)
+				}
+				err = gitx.CloneRemote(cctx, rt.URL, from, shallow, dest, rt.Branch)
 			}
 			s.clonesMu.Lock()
 			job.err = err
@@ -231,7 +241,11 @@ func (s *Server) bundleResult(owner identity.PublicKey, task string, repo WorkRe
 		if err != nil {
 			return "", err
 		}
-		if base = baseOf(j.Grant.Task.Body); base == "" {
+		if base = baseOf(j.Grant.Task.Body); base == "" && tipOf(j.Grant.Task.Body) {
+			// A tip task: the clone recorded the commit it started from.
+			base, _ = gitx.Head(repo.Dir, gitx.BaseRef)
+		}
+		if base == "" {
 			return "", badRequest{errors.New("the task names no base commit: pass the base of the repository")}
 		}
 	}

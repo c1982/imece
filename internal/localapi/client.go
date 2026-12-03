@@ -55,7 +55,10 @@ func NewClientFor(info Info) *Client { return &Client{info: info, http: &http.Cl
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
-	if in != nil {
+	ctype := "application/json"
+	if data, ok := in.([]byte); ok { // bytes to store, not JSON
+		body, ctype = bytes.NewReader(data), "application/octet-stream"
+	} else if in != nil {
 		raw, err := json.Marshal(in)
 		if err != nil {
 			return err
@@ -75,7 +78,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	}
 	req.Header.Set("Authorization", "Bearer "+info.Token)
 	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", ctype)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -100,6 +103,10 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		return &APIError{Status: resp.StatusCode, Msg: e.Error}
 	}
 	if out == nil {
+		return nil
+	}
+	if f, ok := out.(*OutputFile); ok {
+		f.Body, f.Type = raw, resp.Header.Get("Content-Type")
 		return nil
 	}
 	return json.Unmarshal(raw, out)

@@ -29,6 +29,20 @@ func (n *Node) AddInput(path, name string) (proto.BlobRef, error) {
 	return ref, blob.ValidName(ref.Name)
 }
 
+// AddInputFrom stores the bytes of r as an input named name, as AddInput does
+// for a local file: for a client that has the bytes but no path (the
+// dashboard's upload).
+func (n *Node) AddInputFrom(r io.Reader, name string) (proto.BlobRef, error) {
+	if err := blob.ValidName(name); err != nil {
+		return proto.BlobRef{}, err
+	}
+	sha, size, err := n.blobs.Put(r, "", n.maxBlob.Load())
+	if err != nil {
+		return proto.BlobRef{}, err
+	}
+	return proto.BlobRef{Name: name, SHA256: sha, Size: size}, nil
+}
+
 func (n *Node) addFile(path string) (proto.BlobRef, error) {
 	fi, err := os.Stat(path)
 	if err != nil {

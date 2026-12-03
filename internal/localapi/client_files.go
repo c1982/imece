@@ -2,6 +2,8 @@ package localapi
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"path/filepath"
 
 	"imece/internal/identity"
@@ -62,6 +64,28 @@ func (c *Client) Export(ctx context.Context, id, dir string) ([]string, error) {
 	}
 	r, err := post[ExportResponse](c, ctx, "/tasks/"+esc(id)+"/export", DirRequest{Dir: dir})
 	return r.Files, err
+}
+
+// Upload stores data as an input named name, as the dashboard does with a
+// file the user picks.
+func (c *Client) Upload(ctx context.Context, name string, data []byte) (proto.BlobRef, error) {
+	var ref proto.BlobRef
+	err := c.do(ctx, http.MethodPost, "/inputs/upload?name="+url.QueryEscape(name), data, &ref)
+	return ref, err
+}
+
+// OutputFile is one output file of a result, as the node sends it: its bytes
+// and the type it is shown with.
+type OutputFile struct {
+	Body []byte
+	Type string
+}
+
+// Output reads one output file of a task's current result.
+func (c *Client) Output(ctx context.Context, id, name string) (OutputFile, error) {
+	var f OutputFile
+	err := c.do(ctx, http.MethodGet, "/tasks/"+esc(id)+"/output?name="+url.QueryEscape(name), nil, &f)
+	return f, err
 }
 
 // Fetch brings a task's code result into the repository and says where it went.

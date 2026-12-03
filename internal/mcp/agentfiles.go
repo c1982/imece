@@ -24,7 +24,7 @@ func (t Texts) AgentMarkLine() string { return AgentMark + "; texts " + t.TextsV
 // Dir.
 func (t Texts) TextsVersion() string {
 	h := sha256.New()
-	for _, name := range []string{"todo", "project"} {
+	for _, name := range []string{"todo", "project", "report"} {
 		for _, arg := range []string{"ARG", ""} { // clients with and without a placeholder
 			text, _ := t.CommandText(name, arg)
 			h.Write([]byte(text))

@@ -144,6 +144,19 @@ func ResolveRemote(ctx context.Context, rawURL, ref string) (commit, branch stri
 // from another member's text and to pass to git.
 var branchRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]*$`)
 
+// BaseRef is the ref of a clone of CloneRemote that names the commit it
+// started from.
+const BaseRef = "refs/imece/base"
+
+// BranchHead is the ref CloneRemote starts from for the head of branch: the
+// remote's default branch (HEAD) when branch is empty.
+func BranchHead(branch string) string {
+	if branch == "" {
+		return "HEAD"
+	}
+	return "refs/heads/" + branch
+}
+
 // CheckBranch reports whether name may name a branch of a remote repository
 // in a task.
 func CheckBranch(name string) error {
@@ -199,6 +212,10 @@ func UpstreamBranch(repoDir, ref, rawURL string) string {
 // with plain git: its configuration allows only RemoteProtocols, runs no
 // hooks and no submodules, and, with push, makes that branch of origin the
 // upstream of main for git pull and git push.
+//
+// commit is a full hash, or a ref that BranchHead gives: then the clone starts
+// from the commit that ref names in the remote now. Either way the commit it
+// starts from stays in the clone as BaseRef.
 func CloneRemote(ctx context.Context, rawURL, commit string, shallow bool, destDir, push string) error {
 	if err := CheckRemote(rawURL); err != nil {
 		return err
@@ -208,7 +225,8 @@ func CloneRemote(ctx context.Context, rawURL, commit string, shallow bool, destD
 			return err
 		}
 	}
-	if !isHash(commit) {
+	pinned := isHash(commit)
+	if b, ok := strings.CutPrefix(commit, "refs/heads/"); !pinned && commit != "HEAD" && (!ok || CheckBranch(b) != nil) {
 		return fmt.Errorf("gitx: bad commit %q", commit)
 	}
 	tmp, err := os.MkdirTemp(filepath.Dir(destDir), ".clone-*")
@@ -224,9 +242,14 @@ func CloneRemote(ctx context.Context, rawURL, commit string, shallow bool, destD
 	if shallow {
 		fetch = append(fetch, "--depth=1")
 	}
-	fetch = append(fetch, "--", rawURL, "+"+commit+":refs/imece/base")
+	fetch = append(fetch, "--", rawURL, "+"+commit+":"+BaseRef)
 	if _, err := remoteCmd(ctx, tmp).git(remoteArgs(fetch...)...); err != nil {
 		return err
+	}
+	if !pinned {
+		if commit, err = commitOf(tmp, BaseRef); err != nil {
+			return err
+		}
 	}
 	if _, err := local.git(remoteArgs("checkout", "--quiet", "-B", Branch, commit)...); err != nil {
 		return err

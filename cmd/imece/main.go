@@ -56,7 +56,7 @@ func init() {
 		"app":      {"run the web page (setup, dashboard, secret) and the node it starts; opens in the browser; also the service the installer sets up", "[--no-open] [--start] [--attach] [--port 7810] [--local-port 7811]", cmdApp},
 		"mcp":      {"run the MCP server on stdio (for an agent)", "", cmdMCP},
 		"prompts":  {"list the texts imece gives an agent, or copy built-in ones to ~/.imece/prompts to change them", "[NAME...]", cmdPrompts},
-		"agent":    {"add the /imece-todo and /imece-project commands to an agent; --refresh writes them again where they are (for updates)", "<claude|cursor|codex> | --refresh", cmdAgent},
+		"agent":    {"add the /imece-todo, /imece-project and /imece-report commands to an agent; --refresh writes them again where they are (for updates)", "<claude|cursor|codex> | --refresh", cmdAgent},
 	}
 }
 

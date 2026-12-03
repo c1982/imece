@@ -95,8 +95,10 @@ func writeInfo(path string, info Info) error {
 	return os.Rename(tmp, path)
 }
 
-const csp = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; " +
-	"object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+// blob: lets the dashboard show a result's image, video, audio or PDF that it
+// fetched with the token; the node sends no other type to show.
+const csp = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; " +
+	"media-src blob:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // SetHeaders sets the security headers every answer of a local web server has
 // (this one and the launcher).

@@ -24,10 +24,18 @@ func baseOf(body string) string {
 	return ""
 }
 
+// tipOf tells if a code task's text ends with the base line of a remote task
+// that pins no commit (BaseTip).
+func tipOf(body string) bool {
+	lines := strings.Split(strings.TrimRight(body, "\r\n \t"), "\n")
+	return strings.TrimRight(lines[len(lines)-1], "\r \t") == BaseLabel+BaseTip
+}
+
 // remoteOf reads the URL a code task's worker clones from: the line before
-// the base line, RemoteLabel and a URL that passes gitx.CheckRemote.
+// the base line, RemoteLabel and a URL that passes gitx.CheckRemote. The base
+// line holds a commit, or BaseTip.
 func remoteOf(body string) string {
-	if baseOf(body) == "" {
+	if baseOf(body) == "" && !tipOf(body) {
 		return ""
 	}
 	lines := strings.Split(strings.TrimRight(body, "\r\n \t"), "\n")
@@ -45,6 +53,9 @@ func remoteOf(body string) string {
 type remoteTask struct {
 	URL, Base          string
 	Branch, BaseBranch string
+	// Tip: the base line is BaseTip and Base is empty; the worker starts
+	// from the head of BaseBranch (or of the default branch).
+	Tip bool
 }
 
 // remoteInfo reads the lines of a remote code task: the remote and base lines
@@ -52,7 +63,7 @@ type remoteTask struct {
 // one BaseBranchLabel line, each with a name that passes gitx.CheckBranch. A
 // line that does not pass is not taken.
 func remoteInfo(body string) remoteTask {
-	r := remoteTask{URL: remoteOf(body), Base: baseOf(body)}
+	r := remoteTask{URL: remoteOf(body), Base: baseOf(body), Tip: tipOf(body)}
 	if r.URL == "" {
 		return remoteTask{}
 	}
@@ -83,7 +94,11 @@ func withRemote(body string, r remoteTask) string {
 	if r.BaseBranch != "" {
 		body += BaseBranchLabel + r.BaseBranch + "\n"
 	}
-	return body + RemoteLabel + r.URL + "\n" + BaseLabel + r.Base
+	base := r.Base
+	if r.Tip {
+		base = BaseTip
+	}
+	return body + RemoteLabel + r.URL + "\n" + BaseLabel + base
 }
 
 // withBase appends the base line to a task's text.
@@ -99,13 +114,73 @@ func withBase(body, commit string) string {
 // lines) of the old one when the new text has none.
 func keepBase(old, replacement string) string {
 	c := baseOf(old)
-	if c == "" || baseOf(replacement) != "" {
+	if (c == "" && !tipOf(old)) || baseOf(replacement) != "" || tipOf(replacement) {
 		return replacement
 	}
 	if r := remoteInfo(old); r.URL != "" {
 		return withRemote(replacement, r)
 	}
 	return withBase(replacement, c)
+}
+
+// keepReport gives a replacement text the steps of a report (ReportSteps)
+// when the old text had them and the new one has not: above the lines of the
+// repository, which must stay last.
+func keepReport(old, replacement string) string {
+	if !strings.Contains(old, ReportSteps) || strings.Contains(replacement, ReportSteps) {
+		return replacement
+	}
+	lines := strings.Split(strings.TrimRight(replacement, "\r\n \t"), "\n")
+	cut := len(lines)
+	for cut > 0 {
+		l := strings.TrimRight(lines[cut-1], "\r \t")
+		if !strings.HasPrefix(l, BaseLabel) && !strings.HasPrefix(l, RemoteLabel) && !strings.HasPrefix(l, BranchLabel) && !strings.HasPrefix(l, BaseBranchLabel) {
+			break
+		}
+		cut--
+	}
+	head := strings.TrimRight(strings.Join(lines[:cut], "\n"), "\r\n \t")
+	if head != "" {
+		head += "\n\n"
+	}
+	head += ReportSteps
+	if cut < len(lines) {
+		head += "\n\n" + strings.Join(lines[cut:], "\n")
+	}
+	return head
+}
+
+// bundlePrerequisite reads the one commit a bundle file needs (a "-<oid>"
+// line of its header): the base a worker's result sits on.
+func bundlePrerequisite(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	r := bufio.NewReader(f)
+	found := ""
+	for range 10000 {
+		line, rerr := r.ReadString('\n')
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			break
+		}
+		if oid, ok := strings.CutPrefix(line, "-"); ok {
+			oid, _, _ = strings.Cut(oid, " ")
+			if !commitRE.MatchString(oid) || (found != "" && found != oid) {
+				return "", errors.New("localapi: the bundle needs more than one commit")
+			}
+			found = oid
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if found == "" {
+		return "", errors.New("localapi: the bundle needs no commit")
+	}
+	return found, nil
 }
 
 // bundleHead reads the commit HEAD points at from the header of a bundle file.

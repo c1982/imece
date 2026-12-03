@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,8 +24,10 @@ import (
 func (s *Server) fileRoutes(mux *http.ServeMux) {
 	p := Prefix
 	mux.HandleFunc("POST "+p+"/inputs", route(s.addInput))
+	mux.HandleFunc("POST "+p+"/inputs/upload", s.upload)
 	mux.HandleFunc("POST "+p+"/tasks/{id}/export", route(s.export))
 	mux.HandleFunc("POST "+p+"/tasks/{id}/fetch", route(s.fetch))
+	mux.HandleFunc("GET "+p+"/tasks/{id}/output", s.output)
 	mux.HandleFunc("POST "+p+"/jobs/{owner}/{task}/inputs", route(s.inputs))
 }
 
@@ -50,10 +55,28 @@ func (s *Server) addInput(_ context.Context, _ *http.Request, in FileArg) (proto
 	return s.node.AddInput(in.Path, in.Name)
 }
 
+// upload stores the request's body as an input named by the query's name,
+// for a client that has a file's bytes but not its path (the dashboard).
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	ref, err := s.node.AddInputFrom(r.Body, r.URL.Query().Get("name"))
+	if err != nil {
+		writeError(w, statusOf(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ref)
+}
+
 // compose turns the files and the repository of a request into inputs of the
 // task, and checks the names of all inputs.
 func (s *Server) compose(in PostRequest) (queue.NewTask, error) {
 	nt := in.NewTask
+	if in.Report && !strings.Contains(nt.Body, ReportSteps) {
+		nt.Body = strings.TrimRight(nt.Body, "\r\n \t")
+		if nt.Body != "" {
+			nt.Body += "\n\n"
+		}
+		nt.Body += ReportSteps
+	}
 	if len(in.Files) == 0 && in.Repo == nil {
 		return nt, nil
 	}
@@ -90,6 +113,23 @@ func addRemote(nt *queue.NewTask, repo RepoArg) error {
 		if err := gitx.CheckBranch(repo.Branch); err != nil {
 			return badRequest{err}
 		}
+	}
+	if repo.Tip {
+		// Nothing is resolved here: this node may have no git and no access.
+		if repo.Dir != "" || repo.Remote || url == "" {
+			return badRequest{errors.New("tip goes with url only: with a repository on this machine, the base commit is pinned from it")}
+		}
+		if err := gitx.CheckRemote(url); err != nil {
+			return badRequest{err}
+		}
+		if b := repo.Base; b != "" && b != "HEAD" {
+			if err := gitx.CheckBranch(b); err != nil {
+				return badRequest{fmt.Errorf("with tip, base names a branch of the remote (or is empty for its default branch): %w", err)}
+			}
+			baseBranch = b
+		}
+		nt.Body = withRemote(nt.Body, remoteTask{URL: url, Branch: repo.Branch, BaseBranch: baseBranch, Tip: true})
+		return nil
 	}
 	if repo.Remote && repo.Dir == "" {
 		return badRequest{errors.New("remote reads the URL of a repository: pass its dir, or pass url")}
@@ -280,7 +320,14 @@ func (s *Server) fetch(ctx context.Context, r *http.Request, in FetchRequest) (F
 		defer f.Close()
 		base = f.Name()
 	} else if t, err := s.node.Queue.Get(id); err == nil {
-		if u, c := remoteOf(t.Body), baseOf(t.Body); u != "" {
+		u, c := remoteOf(t.Body), baseOf(t.Body)
+		if u != "" && c == "" {
+			// A tip task pinned no base: the result bundle names the commit it sits on.
+			if c, err = bundlePrerequisite(res.Name()); err != nil {
+				return FetchResponse{}, badRequest{fmt.Errorf("the base of the result is not known: %w", err)}
+			}
+		}
+		if u != "" {
 			// The result sits on the base commit: bring it from the remote if this repository lacks it.
 			if err := gitx.FetchRemoteCommit(ctx, in.Repo, u, c, id); err != nil {
 				return FetchResponse{}, badRequest{fmt.Errorf("the base commit %s is not in %s and could not be fetched from %s: %w", c[:12], in.Repo, u, err)}
@@ -292,6 +339,68 @@ func (s *Server) fetch(ctx context.Context, r *http.Request, in FetchRequest) (F
 		return FetchResponse{}, badRequest{err}
 	}
 	return FetchResponse{Ref: got.Ref, Original: got.Original, Replayed: got.Replayed, Note: got.Note}, nil
+}
+
+// output sends one output file of the task's current submission, named by
+// the query's name, so that the dashboard can show it or save it. Only plain
+// text, images, audio, video and PDF get their own type; any other file is
+// sent as bytes to save, and nothing is ever sent as a page or a script the
+// browser could run (a result is another member's data).
+func (s *Server) output(w http.ResponseWriter, r *http.Request) {
+	id, name := r.PathValue("id"), r.URL.Query().Get("name")
+	outs, err := s.outputsOf(id)
+	if err != nil {
+		writeError(w, statusOf(err), err.Error())
+		return
+	}
+	i := slices.IndexFunc(outs, func(o proto.BlobRef) bool { return o.Name == name })
+	if i < 0 || name == ResultBundle {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("the result of task %s has no file %q", id, name))
+		return
+	}
+	f, err := s.node.OpenOutput(id, outs[i].SHA256)
+	if err != nil {
+		writeError(w, http.StatusConflict, fmt.Sprintf("the file %q is not on this node (%v)", name, err))
+		return
+	}
+	defer f.Close()
+	h := w.Header()
+	h.Set("Content-Type", previewType(name))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(name)}))
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// previewType is the type an output is sent with: one the dashboard can show
+// safely, or bytes to save.
+func previewType(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".pdf":
+		return "application/pdf"
+	case ".txt", ".log", ".md", ".json", ".xml", ".csv", ".tsv", ".yaml", ".yml", ".diff", ".patch", ".out", ".trx":
+		return "text/plain; charset=utf-8"
+	}
+	return "application/octet-stream"
 }
 
 // outputsOf returns the outputs of the task's current submission.

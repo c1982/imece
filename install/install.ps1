@@ -82,8 +82,8 @@ if (-not (($userPath -split ';') -contains $dir)) {
 
 Write-Host "Installed: $dir\imece.exe"
 
-# An update brings new texts for the agents: write again the /imece-todo and
-# /imece-project commands where an earlier imece wrote them. A first install
+# An update brings new texts for the agents: write again the /imece-todo,
+# /imece-project and /imece-report commands where an earlier imece wrote them. A first install
 # has none, and this does nothing.
 & (Join-Path $dir 'imece.exe') agent --refresh
 if ($LASTEXITCODE -ne 0) { Write-Host 'Could not update the agent commands; run: imece agent claude' }

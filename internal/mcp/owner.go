@@ -43,6 +43,7 @@ type postArgs struct {
 	AllowSubtasks bool               `json:"allow_subtasks"`
 	Files         []localapi.FileArg `json:"files"`
 	Repo          *localapi.RepoArg  `json:"repo"`
+	Report        bool               `json:"report"`
 }
 
 func (a postArgs) task() localapi.NewTask {
@@ -54,7 +55,7 @@ func (a postArgs) task() localapi.NewTask {
 }
 
 func (s *Server) post(ctx context.Context, a postArgs) (string, error) {
-	t, err := s.api.PostWith(ctx, localapi.PostRequest{NewTask: a.task(), Files: a.Files, Repo: a.Repo})
+	t, err := s.api.PostWith(ctx, localapi.PostRequest{NewTask: a.task(), Files: a.Files, Repo: a.Repo, Report: a.Report})
 	if err != nil {
 		return "", err
 	}
@@ -165,7 +166,7 @@ func (s *Server) postMany(ctx context.Context, a postManyArgs) (string, error) {
 			}
 		}
 		c.After = after
-		t, err := s.api.PostWith(ctx, localapi.PostRequest{NewTask: c.task(), Files: c.Files, Repo: c.Repo})
+		t, err := s.api.PostWith(ctx, localapi.PostRequest{NewTask: c.task(), Files: c.Files, Repo: c.Repo, Report: c.Report})
 		if err != nil {
 			var undone []string
 			for _, id := range posted {

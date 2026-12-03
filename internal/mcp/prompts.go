@@ -55,6 +55,11 @@ var prompts = []promptInfo{{
 	Description: "Plan a project in waves of independent task cards, give each wave to the network, merge the accepted results into one branch, then start the next wave.",
 	Arguments:   []promptArg{{Name: "request", Description: "The project, in your own words (for example: port this repository to Go). Optional: without it the agent asks."}},
 }, {
+	Name:        "report",
+	Title:       "Report a problem or a request to the imece network",
+	Description: "For a person who is not a developer: turn a report into one task card that a developer's agent does and checks itself, then show the result and its evidence in plain words.",
+	Arguments:   []promptArg{{Name: "request", Description: "The problem or the request, in your own words. Optional: without it the agent asks."}},
+}, {
 	Name:        "todo",
 	Title:       "Give work to the imece network",
 	Description: "Cut a piece of work into task cards, post them to the network, then check and accept what comes back.",
@@ -72,7 +77,7 @@ func (s *Server) getPrompt(params json.RawMessage) (any, *rpcError) {
 	}
 	var text string
 	switch p.Name {
-	case "todo", "project":
+	case "todo", "project", "report":
 		req := ". Ask me what the work is first."
 		if r := strings.TrimSpace(p.Arguments["request"]); r != "" {
 			req = ":\n\n" + r
@@ -97,7 +102,7 @@ func (s *Server) getPrompt(params json.RawMessage) (any, *rpcError) {
 }
 
 // CommandText renders a prompt as a client's own command file ("imece-todo",
-// "imece-project"), for clients that run a command by a name the user types.
+// "imece-project", "imece-report"), for clients that run a command by a name the user types.
 // arg is the client's placeholder for the text after the command, such as
 // $ARGUMENTS; empty means the client adds that text after the prompt itself.
 func (t Texts) CommandText(name, arg string) (string, bool) {
@@ -106,7 +111,7 @@ func (t Texts) CommandText(name, arg string) (string, bool) {
 		given = `"` + arg + `"`
 	}
 	switch name {
-	case "todo", "project":
+	case "todo", "project", "report":
 		req := ". The work is " + given + "; if it is empty, ask me what the work is first."
 		if arg != "" {
 			req = ":\n\n" + arg + "\n\nIf nothing is written above, ask me what the work is first."

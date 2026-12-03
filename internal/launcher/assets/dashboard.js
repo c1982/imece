@@ -105,6 +105,8 @@
     last: ["m13 17 5-5-5-5", "m6 17 5-5-5-5"],
     search: ["M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "m21 21-4.3-4.3"],
     trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6"],
+    eye: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+    eyeOff: ["M3 3l18 18", "M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.1 4.1", "M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6", "M9.9 9.9a3 3 0 0 0 4.2 4.2"],
   };
   function icon(name) {
     const svg = document.createElementNS(NS, "svg");
@@ -339,7 +341,9 @@
   function staleOf(id) { return S.stale.filter(function (s) { return s.task_id === id; }); }
   function needsYou(t) { return t.status === "submitted" || t.status === "blocked"; }
 
-  function viewSubmission(env) {
+  // taskId is given for the task's current result only: its files can be
+  // shown and saved (a result kept aside is not served).
+  function viewSubmission(env, taskId) {
     const sub = openEnvelope(env);
     if (!sub) return h("p", { class: "err" }, "The stored result cannot be read.");
     const eff = sub.effort || {};
@@ -347,7 +351,99 @@
     return h("div", null,
       h("div", { class: "muted" }, "result of attempt " + sub.attempt + " by " + nameOf(sub.worker_key) + ", " + ago(sub.submitted_at) + effort),
       h("pre", null, sub.summary),
-      (sub.outputs || []).map(function (o) { return h("div", { class: "mono" }, o.name + " (" + bytes(o.size) + ")"); }));
+      (sub.outputs || []).filter(function (o) { return !taskId || o.name !== "result.bundle"; }).map(function (o) {
+        if (!taskId) return h("div", { class: "mono" }, o.name + " (" + bytes(o.size) + ")");
+        return outputRow(taskId, o);
+      }),
+      (sub.outputs || []).some(function (o) { return o.name === "result.bundle"; })
+        ? h("div", { class: "muted" }, "The code comes back as commits: your agent brings them with imece_fetch.") : null);
+  }
+
+  // ---------- output files: preview and save ----------
+  // A file is read with the token, so it is fetched into a blob, never opened
+  // by its address. The node sends only text, images, audio, video and PDF
+  // with their own type; any other file can only be saved. A preview element
+  // is made once and kept, so a refresh of the page does not reload it (or
+  // stop a video).
+  const PREVIEW_MAX_TEXT = 256 * 1024;
+  const previews = {}; // key -> {el} or {loading} or {error}
+  function outputUrl(taskId, name) {
+    return API + "/tasks/" + encodeURIComponent(taskId) + "/output?name=" + encodeURIComponent(name);
+  }
+  async function outputBlob(taskId, name) {
+    const resp = await fetch(outputUrl(taskId, name), { cache: "no-store", headers: authHeaders() });
+    if (!resp.ok) {
+      let msg = resp.statusText || "request failed";
+      try { msg = (await resp.json()).error || msg; } catch (e) { /* not JSON */ }
+      throw new Error(msg);
+    }
+    return resp.blob();
+  }
+  function previewKind(name) {
+    const ext = (name.split(".").pop() || "").toLowerCase();
+    if (["png", "jpg", "jpeg", "gif", "webp"].includes(ext)) return "image";
+    if (["mp4", "m4v", "webm", "mov"].includes(ext)) return "video";
+    if (["mp3", "wav"].includes(ext)) return "audio";
+    if (ext === "pdf") return "pdf";
+    if (["txt", "log", "md", "json", "xml", "csv", "tsv", "yaml", "yml", "diff", "patch", "out", "trx"].includes(ext)) return "text";
+    return "";
+  }
+  async function loadPreview(key, taskId, o) {
+    previews[key] = { loading: true };
+    render();
+    try {
+      const blob = await outputBlob(taskId, o.name);
+      const kind = previewKind(o.name);
+      let el;
+      if (kind === "text") {
+        const text = await blob.slice(0, PREVIEW_MAX_TEXT).text();
+        el = h("pre", { class: "preview-text" }, text, blob.size > PREVIEW_MAX_TEXT ? "\n… (" + bytes(blob.size - PREVIEW_MAX_TEXT) + " more: save the file to see it all)" : "");
+      } else {
+        const src = URL.createObjectURL(blob);
+        if (kind === "image") el = h("img", { class: "preview-media", src: src, alt: o.name });
+        else if (kind === "video") el = h("video", { class: "preview-media", src: src, controls: true });
+        else if (kind === "audio") el = h("audio", { src: src, controls: true });
+        else el = h("iframe", { class: "preview-pdf", src: src, title: o.name });
+      }
+      previews[key] = { el: el };
+    } catch (e) {
+      previews[key] = { error: e.message };
+    }
+    render();
+  }
+  async function saveOutput(taskId, name) {
+    const blob = await outputBlob(taskId, name);
+    const url = URL.createObjectURL(blob);
+    const a = h("a", { href: url, download: name.split("/").pop() });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+  function outputRow(taskId, o) {
+    const key = taskId + "\u0000" + o.name;
+    const p = previews[key];
+    const kind = previewKind(o.name);
+    const acts = [];
+    if (kind) {
+      acts.push(iconButton(p && p.el ? "eyeOff" : "eye", p && p.el ? "Hide the preview" : "Show the file", function (ev) {
+        ev.stopPropagation();
+        if (p && p.el) {
+          const src = p.el.getAttribute("src");
+          if (src) URL.revokeObjectURL(src);
+          delete previews[key];
+          render();
+        } else if (!p || !p.loading) {
+          loadPreview(key, taskId, o);
+        }
+      }));
+    }
+    acts.push(iconAct("download", "Save the file", function () { return saveOutput(taskId, o.name); }));
+    return h("div", { class: "output" },
+      h("div", { class: "output-row" }, h("span", { class: "mono" }, o.name + " (" + bytes(o.size) + ")"), h("span", { class: "acts" }, acts)),
+      p && p.loading ? h("div", { class: "muted" }, "Loading…") : null,
+      p && p.error ? h("div", { class: "err" }, p.error) : null,
+      p && p.el ? p.el : null);
   }
 
   // The icons in the row; whatever needs a text field opens the detail panel.
@@ -382,7 +478,7 @@
     if (t.note) parts.push(h("p", null, h("strong", null, "Progress: "), t.note));
     if (t.feedback) parts.push(h("p", { class: "muted" }, "Last feedback: " + t.feedback));
     if (t.body) parts.push(h("details", { open: true }, h("summary", null, "Task text"), h("pre", null, t.body)));
-    if (t.status === "submitted" && t.submission) parts.push(viewSubmission(t.submission));
+    if ((t.status === "submitted" || t.status === "accepted") && t.submission) parts.push(viewSubmission(t.submission, t.id));
     staleOf(t.id).forEach(function (s) {
       parts.push(h("div", { class: "aside" },
         h("div", { class: "muted" }, "A late or rejected result of " + nameOf(s.worker) + " is kept aside."),
@@ -551,25 +647,71 @@
     return { dlg: dlg, body: body };
   }
 
+  // A branch name from a title: plain letters and digits, as a card's branch
+  // must be (gitx.CheckBranch).
+  function slug(text) {
+    const s = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i").toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+    return s || String(Date.now());
+  }
+  // A file name the node takes (blob.ValidName): no path, no characters that
+  // a system refuses.
+  function inputName(name) {
+    return name.replace(/[\u0000-\u001f\u007f\\/:<>"|?*]/g, "_").replace(/[. ]+$/, "_") || "file";
+  }
+  async function upload(file) {
+    const resp = await fetch(API + "/inputs/upload?name=" + encodeURIComponent(inputName(file.name)), {
+      method: "POST", cache: "no-store", headers: authHeaders({ "Content-Type": "application/octet-stream" }), body: file,
+    });
+    const data = await resp.json().catch(function () { return null; });
+    if (!resp.ok) throw new Error(file.name + ": " + ((data && data.error) || resp.statusText));
+    return data;
+  }
+
   // The post form is built once, so a refresh never clears what is being typed.
+  // With "report", the node adds fixed steps to the text: the worker checks
+  // its own work and sends evidence back, for a person who cannot check code
+  // (the same card /imece-report makes). A repository is named by its URL
+  // only and pinned by the worker (tip), so this machine needs no git.
   function buildPostDialog() {
     const d = dialog("Post a task");
     const title = h("input", { type: "text", placeholder: "Title" });
-    const body = h("textarea", { placeholder: "What to do, with everything the worker needs" });
-    const tags = h("input", { type: "text", placeholder: "tags, comma separated" });
+    const body = h("textarea", { placeholder: "What to do, or what is wrong: where, the steps that show it, what you expect" });
+    const report = h("input", { type: "checkbox", checked: true });
+    const url = h("input", { type: "text", placeholder: "https://github.com/team/game.git (optional)" });
+    const from = h("input", { type: "text", placeholder: "the default branch" });
+    const push = h("input", { type: "text" });
+    const files = h("input", { type: "file", multiple: true });
+    const tags = h("input", { type: "text", placeholder: "tags, comma separated (for example unity)" });
     const priority = h("input", { type: "number", value: "0" });
     const sub = h("input", { type: "checkbox" });
+    const pushName = function () { return push.value.trim() || ("imece/" + (report.checked ? "report-" : "") + slug(title.value)); };
+    const hint = function () { push.placeholder = title.value.trim() ? pushName() : "a new branch, from the title"; };
+    title.addEventListener("input", hint);
+    report.addEventListener("change", hint);
+    hint();
     d.body.append(
-      h("label", null, "Title", title), h("label", null, "Text", body), h("label", null, "Tags", tags),
-      h("label", null, "Priority", priority), h("label", { class: "inline" }, sub, "Allow subtasks"),
+      h("label", null, "Title", title), h("label", null, "Text", body),
+      h("label", { class: "inline" }, report, "The worker checks the work itself and sends evidence"),
+      h("p", { class: "muted hint" }, "For people who cannot check code: the worker runs the checks, sends test output, logs or screenshots, and opens a pull request if it may."),
+      h("fieldset", null, h("legend", null, "Repository"),
+        h("label", null, "URL", url), h("label", null, "Start from branch", from), h("label", null, "Push the work to the new branch", push),
+        h("p", { class: "muted hint" }, "The worker clones it with its own access; this machine needs no git.")),
+      h("label", null, "Files (screenshots, videos, logs)", files),
+      h("label", null, "Tags", tags), h("label", null, "Priority", priority), h("label", { class: "inline" }, sub, "Allow subtasks"),
       h("div", { class: "actions" }, act("Post", async function () {
         if (!title.value.trim()) throw new Error("a title is required");
-        const t = await api("POST", "/tasks", {
-          title: title.value.trim(), body: body.value,
+        const inputs = [];
+        for (const f of Array.from(files.files || [])) inputs.push(await upload(f));
+        const req = {
+          title: title.value.trim(), body: body.value, report: report.checked, inputs: inputs,
           tags: tags.value.split(",").map(function (s) { return s.trim(); }).filter(Boolean),
           priority: Number(priority.value) || 0, allow_subtasks: sub.checked,
-        });
-        title.value = ""; body.value = ""; tags.value = ""; sub.checked = false;
+        };
+        if (url.value.trim()) req.repo = { url: url.value.trim(), tip: true, base: from.value.trim(), branch: pushName(), scope: "snapshot" };
+        const t = await api("POST", "/tasks", req);
+        title.value = ""; body.value = ""; tags.value = ""; sub.checked = false; push.value = ""; files.value = "";
+        hint();
         d.dlg.close();
         toastOk("Posted task " + t.id);
       }, "primary")));

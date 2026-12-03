@@ -103,8 +103,8 @@ esac
 
 exe=$dir/imece
 
-# An update brings new texts for the agents: write again the /imece-todo and
-# /imece-project commands where an earlier imece wrote them. A first install
+# An update brings new texts for the agents: write again the /imece-todo,
+# /imece-project and /imece-report commands where an earlier imece wrote them. A first install
 # has none, and this does nothing.
 "$exe" agent --refresh || echo "Could not update the agent commands; run: imece agent claude"
 
