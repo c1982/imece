@@ -8,7 +8,7 @@
 # on PATH. Nothing needs root.
 #
 # Environment:
-#   IMECE_VERSION      a release tag, for example v1.4.0 (default: the latest)
+#   IMECE_VERSION      a release tag, for example v1.5.0 (default: the latest)
 #   IMECE_INSTALL_DIR  where the files go (default: $HOME/.imece/bin)
 #   IMECE_LINK_DIR     where the imece link goes (default: $HOME/.local/bin)
 #   IMECE_REPO         owner/name on GitHub (default: c1982/imece)
