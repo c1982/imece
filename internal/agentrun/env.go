@@ -1,24 +1,21 @@
 package agentrun
 
 import (
-	"bufio"
-	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 )
 
-// agentEnv is the environment of the agent: this process's, with the PATH of
-// the user's login shell. An app started from the Dock or Finder gets a short
-// PATH (/usr/bin:/bin:...), without the tools a task needs (go, node, git
-// from Homebrew); the login shell has the user's own. Variables that tell
-// Claude Code it runs inside another Claude Code are left out.
+// agentEnv is the environment of the agent: this process's, with the user's
+// PATH as it is now (userPath). An app started from the Dock, Finder or a
+// LaunchAgent gets a short PATH (/usr/bin:/bin:...), without the tools a task
+// needs (go, node, git from Homebrew); on Windows the app keeps the PATH it
+// had when it started, without a tool installed after that (Claude Code
+// after imece). Variables that tell Claude Code it runs inside another
+// Claude Code are left out.
 func agentEnv() []string {
 	env := []string{}
 	for _, kv := range os.Environ() {
@@ -28,7 +25,7 @@ func agentEnv() []string {
 		}
 		env = append(env, kv)
 	}
-	if p := loginPath(); p != "" {
+	if p := userPath(); p != "" {
 		env = setEnv(env, "PATH", p)
 	}
 	return env
@@ -53,33 +50,21 @@ func getEnv(env []string, key string) string {
 	return ""
 }
 
-const pathMark = "__IMECE_PATH__"
-
-// loginPath is the PATH of the user's interactive login shell; "" on Windows
-// or when it cannot be read.
-func loginPath() string {
-	if runtime.GOOS == "windows" {
-		return ""
-	}
-	sh := os.Getenv("SHELL")
-	if sh == "" {
-		sh = "/bin/sh"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, sh, "-ilc", `printf '\n`+pathMark+`%s\n' "$PATH"`)
-	cmd.Stdin = nil
-	out, err := cmd.Output()
-	if err != nil && len(out) == 0 {
-		return ""
-	}
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		if p, ok := strings.CutPrefix(sc.Text(), pathMark); ok && p != "" {
-			return p
+// mergePath gives the folders of fresh, then those of old that are not in
+// fresh; sep divides the folders. Folders are compared with case ignored and
+// without a last separator (Windows paths).
+func mergePath(fresh, old, sep string) string {
+	key := func(dir string) string { return strings.ToLower(strings.TrimRight(dir, `/\`)) }
+	seen := map[string]bool{}
+	var out []string
+	for _, dir := range append(strings.Split(fresh, sep), strings.Split(old, sep)...) {
+		if dir == "" || seen[key(dir)] {
+			continue
 		}
+		seen[key(dir)] = true
+		out = append(out, dir)
 	}
-	return ""
+	return strings.Join(out, sep)
 }
 
 // findCommand gives the command of an agent (what, for messages; name, its
@@ -102,27 +87,52 @@ func findCommand(what, name, given string, env []string, usual []string) (string
 		return p, nil
 	}
 	for _, p := range usual {
-		if isExec(p) {
+		if p = execAt(p); p != "" {
 			return p, nil
 		}
 	}
 	return "", fmt.Errorf("%s (%s) is not installed, or not on the PATH; install it, or give the path of its command", what, name)
 }
 
+// usualCommands are the places where installers put the command name in the
+// user's home: ~/.local/bin (Claude Code's own installer, on every system),
+// and on Windows the folder of npm's global commands.
+func usualCommands(name string) []string {
+	var out []string
+	if home, err := os.UserHomeDir(); err == nil {
+		out = append(out, filepath.Join(home, ".local", "bin", name))
+	}
+	if runtime.GOOS == "windows" {
+		if appData := os.Getenv("APPDATA"); appData != "" {
+			out = append(out, filepath.Join(appData, "npm", name))
+		}
+	}
+	return out
+}
+
 // lookIn finds name in the folders of path.
 func lookIn(name, path string) string {
-	exts := []string{""}
-	if runtime.GOOS == "windows" {
-		exts = []string{".exe", ".cmd", ".bat", ""}
-	}
 	for _, dir := range filepath.SplitList(path) {
 		if dir == "" {
 			continue
 		}
-		for _, ext := range exts {
-			if p := filepath.Join(dir, name+ext); isExec(p) {
-				return p
-			}
+		if p := execAt(filepath.Join(dir, name)); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// execAt gives the command at p: p itself, or on Windows p with the
+// extension of a command (claude.exe, codex.cmd); "" if there is none.
+func execAt(p string) string {
+	exts := []string{""}
+	if runtime.GOOS == "windows" {
+		exts = []string{".exe", ".cmd", ".bat", ""}
+	}
+	for _, ext := range exts {
+		if isExec(p + ext) {
+			return p + ext
 		}
 	}
 	return ""

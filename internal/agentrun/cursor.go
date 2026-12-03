@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -22,11 +20,7 @@ func (cursorAgent) ID() string   { return "cursor" }
 func (cursorAgent) Name() string { return "Cursor" }
 
 func (cursorAgent) Find(given string, env []string) (string, error) {
-	var usual []string
-	if home, err := os.UserHomeDir(); err == nil {
-		usual = append(usual, filepath.Join(home, ".local", "bin", "cursor-agent"))
-	}
-	usual = append(usual, "/opt/homebrew/bin/cursor-agent", "/usr/local/bin/cursor-agent")
+	usual := append(usualCommands("cursor-agent"), "/opt/homebrew/bin/cursor-agent", "/usr/local/bin/cursor-agent")
 	return findCommand("Cursor", "cursor-agent", given, env, usual)
 }
 
