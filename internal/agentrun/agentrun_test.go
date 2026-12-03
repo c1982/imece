@@ -391,9 +391,9 @@ func TestStartNeedsClaude(t *testing.T) {
 	}
 }
 
-// Claude Code is the default agent; Cursor is the other one.
+// Claude Code is the default agent; Cursor and Codex are the others.
 func TestAgents(t *testing.T) {
-	if got := Agents(); !slices.Equal(got, []AgentInfo{{ID: "claude", Name: "Claude Code"}, {ID: "cursor", Name: "Cursor"}}) {
+	if got := Agents(); !slices.Equal(got, []AgentInfo{{ID: "claude", Name: "Claude Code"}, {ID: "cursor", Name: "Cursor"}, {ID: "codex", Name: "Codex"}}) {
 		t.Fatalf("agents: %v", got)
 	}
 	if a, ok := agentByID(""); !ok || a.ID() != DefaultAgent {

@@ -13,7 +13,7 @@ import (
 	"imece/internal/node"
 )
 
-// The agent: the launcher runs a coding agent (Claude Code or Cursor) for each task
+// The agent: the launcher runs a coding agent (Claude Code, Cursor or Codex) for each task
 // that a node of this machine takes (package agentrun), one task after another, and
 // shows what it does. It works for the worker when the machine has one (a
 // node never takes the tasks it gives out), else for the node.

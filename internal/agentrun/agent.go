@@ -67,7 +67,7 @@ type Parser interface {
 const DefaultAgent = "claude"
 
 // agents are the coding agents the runner can start.
-var agents = []Agent{claudeAgent{}, cursorAgent{}}
+var agents = []Agent{claudeAgent{}, cursorAgent{}, codexAgent{}}
 
 // AgentInfo names an agent for a page.
 type AgentInfo struct {

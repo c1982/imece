@@ -71,7 +71,7 @@ func TestThePageRunsTheAgent(t *testing.T) {
 		t.Fatalf("entries after the last: %v", later)
 	}
 	// The settings come back on the page next time.
-	if a := agentOf(f.ok("GET", "/state", nil)); a["tags_setting"] != "go , docs" || a["command_setting"] != claude || a["agent_setting"] != "claude" || len(a["agents"].([]any)) != 2 {
+	if a := agentOf(f.ok("GET", "/state", nil)); a["tags_setting"] != "go , docs" || a["command_setting"] != claude || a["agent_setting"] != "claude" || len(a["agents"].([]any)) != 3 {
 		t.Fatalf("the settings: %v", a)
 	}
 	f.ok("POST", "/stop", nil)
