@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -20,11 +18,7 @@ func (codexAgent) ID() string   { return "codex" }
 func (codexAgent) Name() string { return "Codex" }
 
 func (codexAgent) Find(given string, env []string) (string, error) {
-	var usual []string
-	if home, err := os.UserHomeDir(); err == nil {
-		usual = append(usual, filepath.Join(home, ".local", "bin", "codex"))
-	}
-	usual = append(usual, "/opt/homebrew/bin/codex", "/usr/local/bin/codex")
+	usual := append(usualCommands("codex"), "/opt/homebrew/bin/codex", "/usr/local/bin/codex")
 	return findCommand("Codex", "codex", given, env, usual)
 }
 

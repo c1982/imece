@@ -35,8 +35,10 @@ const claudeSettings = `{"enabledPlugins":{"cc-plugin-easel@builtin":false}}`
 func (claudeAgent) Find(given string, env []string) (string, error) {
 	var usual []string
 	if home, err := os.UserHomeDir(); err == nil {
-		usual = append(usual, filepath.Join(home, ".claude", "local", "claude"), filepath.Join(home, ".local", "bin", "claude"))
+		usual = append(usual, filepath.Join(home, ".claude", "local", "claude"))
 	}
+	usual = append(usual, usualCommands("claude")...)
+	usual = append(usual, wingetPackage("Anthropic.ClaudeCode", "claude.exe")...)
 	usual = append(usual, "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 	return findCommand("Claude Code", "claude", given, env, usual)
 }

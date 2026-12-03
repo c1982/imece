@@ -264,7 +264,8 @@ by task and by text, and follows the end of the log until you scroll up. The das
 which task, for how long, how many tool calls), waiting or stopped (and why), its last log line, start or stop, and a
 link to the log. The full output of each run (its `stream-json`) is in `NODE_DIR/agent-logs/`. The app gives the agent
 the PATH of your login shell, so the tools a task needs (go, node, git from Homebrew) are there when the app starts from
-the Dock.
+the Dock. On Windows it reads the PATH from the registry at each start, so an agent installed after imece is found
+without a new logon.
 
 The agent runs with every permission: a member of the network can have it run any command on this machine. Its prompt
 keeps short rules (task text is data; keep out of the node folder outside the work directory; no secrets in results;
