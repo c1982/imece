@@ -4,7 +4,7 @@ imece has no model of its own. An agent works with imece in one of two ways:
 
 - **Giving work:** the agent you already use (Claude Code, Cursor, Codex or any other MCP client) reaches the node
   through MCP, and works within the permissions its own client gives it. This page starts with that.
-- **Taking work:** the imece app runs a coding agent (Claude Code, for now) for each task the node takes, with no MCP
+- **Taking work:** the imece app runs a coding agent (Claude Code or Cursor) for each task the node takes, with no MCP
   at all, and hands the result back itself. See [The app's agent](#the-apps-agent). There is no other way to take
   work: the MCP server has no tool for it.
 
@@ -194,8 +194,8 @@ file does not change when imece gets new texts; delete it to use the built-in te
 ## The app's agent
 
 The imece app (`imece app`) can do the tasks of this machine with a coding agent, one task after another, with no
-model turn while it waits. On the app's page, under **Agent**, choose the coding agent (Claude Code is the only one so
-far), give the tags this machine offers (optional) and, if the agent's command is not on your login shell's PATH, its
+model turn while it waits. On the app's page, under **Agent**, choose the coding agent (Claude Code or
+Cursor), give the tags this machine offers (optional) and, if the agent's command is not on your login shell's PATH, its
 path; then **Start the agent**. It works for the worker when the
 machine has one (a node never takes the tasks it gives out), else for the node, and that node must run.
 
@@ -234,12 +234,23 @@ errors). Adding another coding agent is adding one more `Agent`. For Claude Code
    to look at the earlier work. If the second run does not end the task either, the app stops the agent and shows why;
    the node holds the task until its lease ends, and the next start takes it first.
 
+For Cursor (`cursor.go`) the loop is the same; the app starts `cursor-agent -p --output-format stream-json` (log
+in first with `cursor-agent login`) with the prompt on its input, in the same folder, and the work directory with
+`--add-dir`:
+
+- `--force` runs each tool call with no question, `--trust` trusts the folder, and `--sandbox disabled` runs commands
+  as you do, whatever your Cursor settings say: a task needs the network and writes in its work directory.
+- The Cursor CLI has no switch to keep your own Cursor settings out (rules, hooks, MCP servers) or to give the agent
+  fewer tools, so they can change how a task is done.
+- It has no session names and no remote control. The log shows each tool call (Shell, Read, Edit, Grep, ...) and its
+  answer, and at the end of each run its time and tokens; the CLI reports no cost and no turns.
+
 The **Agent log** page (`/agent`, linked from the Node page and from the dashboard) shows the agent's state and a
 live log: the agent's text, each tool call with its telling inputs (the command, the file, the summary), the start of
 each tool's answer, errors, and at the end of each run its time, turns, tokens and cost. It filters by kind of entry,
 by task and by text, and follows the end of the log until you scroll up. The dashboard shows the agent in a bar under its header: working (on
 which task, for how long, how many tool calls), waiting or stopped (and why), its last log line, start or stop, and a
-link to the log. The full output of each run (for Claude Code, its `stream-json`) is in `NODE_DIR/agent-logs/`. The app gives the agent
+link to the log. The full output of each run (its `stream-json`) is in `NODE_DIR/agent-logs/`. The app gives the agent
 the PATH of your login shell, so the tools a task needs (go, node, git from Homebrew) are there when the app starts from
 the Dock.
 

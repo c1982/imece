@@ -68,11 +68,14 @@ type fixture struct {
 	r             *Runner
 }
 
-func setup(t *testing.T, claude string) *fixture {
+func setup(t *testing.T, claude string) *fixture { return setupAgent(t, "", claude) }
+
+// setupAgent starts the runner with the agent (its ID) and its command.
+func setupAgent(t *testing.T, agent, command string) *fixture {
 	t.Helper()
 	nw := testnet.New(t)
 	f := &fixture{owner: nw.Founder, worker: nw.Join("worker", nw.Founder), r: New()}
-	err := f.r.Start(Options{Dir: f.worker.Dir, Command: claude, PollSeconds: 1,
+	err := f.r.Start(Options{Dir: f.worker.Dir, Agent: agent, Command: command, PollSeconds: 1,
 		HeartbeatEvery: 100 * time.Millisecond, Env: []string{"PATH=/usr/bin:/bin"}})
 	if err != nil {
 		t.Fatal(err)
@@ -388,9 +391,9 @@ func TestStartNeedsClaude(t *testing.T) {
 	}
 }
 
-// Claude Code is the default agent, and the only one so far.
+// Claude Code is the default agent; Cursor is the other one.
 func TestAgents(t *testing.T) {
-	if got := Agents(); len(got) != 1 || got[0] != (AgentInfo{ID: "claude", Name: "Claude Code"}) {
+	if got := Agents(); !slices.Equal(got, []AgentInfo{{ID: "claude", Name: "Claude Code"}, {ID: "cursor", Name: "Cursor"}}) {
 		t.Fatalf("agents: %v", got)
 	}
 	if a, ok := agentByID(""); !ok || a.ID() != DefaultAgent {
