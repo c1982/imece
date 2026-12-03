@@ -4,7 +4,7 @@ imece has no model of its own. An agent works with imece in one of two ways:
 
 - **Giving work:** the agent you already use (Claude Code, Cursor, Codex or any other MCP client) reaches the node
   through MCP, and works within the permissions its own client gives it. This page starts with that.
-- **Taking work:** the imece app runs a coding agent (Claude Code or Cursor) for each task the node takes, with no MCP
+- **Taking work:** the imece app runs a coding agent (Claude Code, Cursor or Codex) for each task the node takes, with no MCP
   at all, and hands the result back itself. See [The app's agent](#the-apps-agent). There is no other way to take
   work: the MCP server has no tool for it.
 
@@ -194,8 +194,8 @@ file does not change when imece gets new texts; delete it to use the built-in te
 ## The app's agent
 
 The imece app (`imece app`) can do the tasks of this machine with a coding agent, one task after another, with no
-model turn while it waits. On the app's page, under **Agent**, choose the coding agent (Claude Code or
-Cursor), give the tags this machine offers (optional) and, if the agent's command is not on your login shell's PATH, its
+model turn while it waits. On the app's page, under **Agent**, choose the coding agent (Claude Code,
+Cursor or Codex), give the tags this machine offers (optional) and, if the agent's command is not on your login shell's PATH, its
 path; then **Start the agent**. It works for the worker when the
 machine has one (a node never takes the tasks it gives out), else for the node, and that node must run.
 
@@ -244,6 +244,18 @@ in first with `cursor-agent login`) with the prompt on its input, in the same fo
   fewer tools, so they can change how a task is done.
 - It has no session names and no remote control. The log shows each tool call (Shell, Read, Edit, Grep, ...) and its
   answer, and at the end of each run its time and tokens; the CLI reports no cost and no turns.
+
+For Codex (`codex.go`) the loop is the same; the app starts `codex exec --json` (log in first with `codex login`)
+with the prompt on its input, in the same folder, and the work directory with `--add-dir`:
+
+- `--dangerously-bypass-approvals-and-sandbox` runs each command with no question and no sandbox: a task needs the
+  network and writes outside its work directory (the Go build cache, for example).
+- `--ignore-user-config` keeps your `~/.codex/config.toml` out (MCP servers, hooks, model, profiles) and
+  `--ignore-rules` your execpolicy rules; the agent uses Codex's default model. Your `~/.codex/AGENTS.md` and skills
+  still load: the CLI has no switch for them.
+- `--ephemeral` keeps the runs out of your Codex sessions. It has no session names and no remote control. The log
+  shows each command, file change and plan, and at the end of each run its time and tokens; the CLI reports no cost
+  and no turns, and the time is the app's own measure.
 
 The **Agent log** page (`/agent`, linked from the Node page and from the dashboard) shows the agent's state and a
 live log: the agent's text, each tool call with its telling inputs (the command, the file, the summary), the start of

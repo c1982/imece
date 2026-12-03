@@ -1,7 +1,7 @@
 // Package agentrun does the tasks a node takes with an agent, one task after
 // another, and costs no model turn while it waits. The loop is code, not a
 // prompt: it waits for a task in the node (a long poll of the local API), fetches
-// the task's files, starts a coding agent (an Agent: Claude Code or Cursor) with the
+// the task's files, starts a coding agent (an Agent: Claude Code, Cursor or Codex) with the
 // task in its prompt, renews the lease while the agent works, and hands the
 // task back itself: the agent ends a task by writing ResultFile in the work
 // directory (submit, block or release), and needs no imece tool and no MCP
@@ -10,7 +10,8 @@
 // context of one task never reaches the next.
 //
 // The agent runs with every permission (for Claude Code,
-// --dangerously-skip-permissions; for Cursor, --force and no sandbox): a
+// --dangerously-skip-permissions; for Cursor, --force and no sandbox; for
+// Codex, --dangerously-bypass-approvals-and-sandbox): a
 // member of the network can have it run any command on this machine. The
 // imece app, which starts the runner, says so to its user.
 package agentrun
