@@ -107,9 +107,13 @@ it gives out.
 | `/imece-todo write tests for the parser` | The app's agent takes the cards one after another and sends the results back |
 | `/imece-project port this repository to Go` | |
 | `/imece-project research imece on the web and make it into a book` | |
+| `/imece-report the shop button does nothing on the second visit` | A developer's machine does it, checks it and sends back the evidence |
 
 Your agent shows you the cards before it posts them. Then it waits for the results, checks them and tells you
-what came back.
+what came back. `/imece-report` is for people who give work but are not developers (design, product, QA): the worker
+checks its own work and sends back evidence, and the dashboard shows it. The dashboard's **Post task** form makes the
+same card without an agent.
+See [docs/agents.md](docs/agents.md#reporting-work).
 
 ## The dashboard
 

@@ -122,6 +122,14 @@ func TestCodeTaskEndToEnd(t *testing.T) {
 	if body, _ := os.ReadFile(filepath.Join(out, "report.md")); string(body) != "all good" {
 		t.Fatalf("exported report: %q", body)
 	}
+	if f, err := owner.Client.Output(ctx, task.ID, "report.md"); err != nil || string(f.Body) != "all good" || !strings.HasPrefix(f.Type, "text/plain") {
+		t.Fatalf("output report.md: %q %q %v", f.Body, f.Type, err)
+	}
+	for _, name := range []string{localapi.ResultBundle, "missing.txt", ""} {
+		if _, err := owner.Client.Output(ctx, task.ID, name); err == nil {
+			t.Fatalf("output %q: no error", name)
+		}
+	}
 	if _, err := owner.Client.Accept(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -220,5 +228,52 @@ func TestReopenKeepsTheBaseLine(t *testing.T) {
 	got, _ := owner.Client.Task(ctx, task.ID)
 	if !strings.HasPrefix(got.Body, "a.txt, please\n\nimece-base: ") || got.Status != "open" {
 		t.Fatalf("after reopen: %q %s", got.Body, got.Status)
+	}
+}
+
+// The dashboard's post: files uploaded as bytes, and a report, whose text
+// ends with the fixed steps above the lines of its repository.
+func TestUploadAndReport(t *testing.T) {
+	nw := testnet.New(t)
+	owner, worker := nw.Founder, nw.Join("worker", nw.Founder)
+	ctx := context.Background()
+
+	ref, err := owner.Client.Upload(ctx, "shot.png", []byte("png bytes"))
+	if err != nil || ref.Name != "shot.png" || ref.Size != 9 {
+		t.Fatalf("upload: %+v %v", ref, err)
+	}
+	if _, err := owner.Client.Upload(ctx, "../x", []byte("x")); !isStatus(err, 400) {
+		t.Fatalf("upload with a bad name: %v", err)
+	}
+	task, err := owner.Client.PostWith(ctx, localapi.PostRequest{
+		NewTask: localapi.NewTask{TaskSpec: proto.TaskSpec{Title: "shop", Body: "The shop button does nothing.\n", Inputs: []proto.BlobRef{ref}}},
+		Report:  true,
+		Repo:    &localapi.RepoArg{URL: "https://example.com/team/game.git", Tip: true, Branch: "imece/report-shop"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "The shop button does nothing.\n\n" + localapi.ReportSteps + "\n\nimece-branch: imece/report-shop\nimece-remote: https://example.com/team/game.git\nimece-base: tip"
+	if task.Body != want {
+		t.Fatalf("the report's text:\n%s", task.Body)
+	}
+	// The uploaded file reaches the worker as an input.
+	plain, err := owner.Client.Post(ctx, localapi.NewTask{TaskSpec: proto.TaskSpec{Title: "look", Inputs: []proto.BlobRef{ref}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Client.Cancel(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	job, err := worker.Client.Next(ctx, nil, 5)
+	if err != nil || job == nil || job.Grant.Task.ID != plain.ID {
+		t.Fatal(job, err)
+	}
+	in, err := worker.Client.Inputs(ctx, job.Owner, plain.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(in.InputsDir, "shot.png")); string(got) != "png bytes" {
+		t.Fatalf("the uploaded input: %q", got)
 	}
 }

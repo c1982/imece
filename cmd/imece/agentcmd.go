@@ -37,6 +37,7 @@ var agentClients = map[string]agentClient{
 var agentCommands = []struct{ name, prompt, desc, hint string }{
 	{"imece-todo", "todo", "Give work to the imece network: cut it into task cards, post them, check what comes back.", "<the work, in your words>"},
 	{"imece-project", "project", "Run a whole project on the imece network: plan it in waves of task cards, give each wave out, merge the results.", "<the project, in your words>"},
+	{"imece-report", "report", "Report a problem or a request to the imece network: a developer's agent does it, checks it and sends back the evidence.", "<the problem or the request, in your words>"},
 }
 
 // retiredCommands are names earlier versions wrote; imece agent removes them

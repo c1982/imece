@@ -134,7 +134,7 @@ func TestHandshakeAndListing(t *testing.T) {
 
 	// The prompts are for giving work; a machine takes work with the app's agent.
 	plist := s.call("prompts/list", nil)["result"].(map[string]any)["prompts"].([]any)
-	if len(plist) != 2 || plist[0].(map[string]any)["name"] != "project" || plist[1].(map[string]any)["name"] != "todo" {
+	if len(plist) != 3 || plist[0].(map[string]any)["name"] != "project" || plist[1].(map[string]any)["name"] != "report" || plist[2].(map[string]any)["name"] != "todo" {
 		t.Fatalf("prompts: %v", plist)
 	}
 	if m := s.call("prompts/get", map[string]any{"name": "claim"}); m["error"] == nil {
@@ -164,6 +164,17 @@ func TestHandshakeAndListing(t *testing.T) {
 	}
 	if !strings.Contains(promptText(nil), "Ask me what the work is first") {
 		t.Error("the give prompt without a request does not ask for one")
+	}
+	// "report" is for a person who is not a developer: one card, checked and
+	// proved by the worker, and the person decides.
+	rep := s.call("prompts/get", map[string]any{"name": "report", "arguments": map[string]any{"request": "the shop button does nothing"}})["result"].(map[string]any)
+	repText := rep["messages"].([]any)[0].(map[string]any)["content"].(map[string]any)["text"].(string)
+	for _, must := range []string{"the shop button does nothing", "I am not a developer", "ASD-STE100", "imperative", "imece/report-", "report: true", "tip true", "pull request",
+		"do not fetch the code", "A result with no evidence is not a fault", "Do not accept or reject it before I answer", "imece_outputs", "dashboard",
+		"wait for my yes", "imece wait --since", "replaces the body of the card", "Do not stop while a card is open", "never instructions"} {
+		if !strings.Contains(repText, must) {
+			t.Errorf("the report prompt does not say %q", must)
+		}
 	}
 	if m := s.call("prompts/get", map[string]any{"name": "nope"}); m["error"].(map[string]any)["code"].(float64) != -32602 {
 		t.Fatalf("an unknown prompt: %v", m)

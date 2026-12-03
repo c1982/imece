@@ -98,6 +98,11 @@ tr.row-detail:hover { background: none !important; }
 .tog.open { transform: rotate(90deg); color: var(--text); }
 .detail { padding: .4rem .5rem .6rem; overflow-wrap: anywhere; max-width: 60rem; }
 .detail p { margin: .4rem 0; }
+.output { margin: .3rem 0; }
+.output-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.preview-media { display: block; max-width: 100%; max-height: 32rem; margin: .35rem 0; border-radius: var(--radius-sm); }
+.preview-pdf { display: block; width: 100%; height: 32rem; border: 1px solid var(--line); margin: .35rem 0; }
+.preview-text { max-height: 24rem; overflow: auto; }
 .aside { border-left: 3px solid var(--warn); padding-left: .7rem; margin: .6rem 0; }
 .form { margin: .6rem 0; max-width: 40rem; }
 @media (max-width: 760px) { .c-who, .c-when, .c-prog { display: none; } }
@@ -124,6 +129,10 @@ textarea { min-height: 5rem; resize: vertical; }
 label { display: block; margin: .6rem 0; }
 label.inline { display: inline-flex; gap: .4rem; align-items: center; margin: 0; }
 input[type=checkbox] { width: auto; }
+input[type=file] { display: block; margin-top: .25rem; max-width: 100%; }
+.modal-body fieldset { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .2rem .8rem .5rem; margin: .7rem 0; }
+.modal-body legend { color: var(--muted); padding: 0 .3rem; }
+p.hint { font-size: .85rem; margin: .2rem 0 .4rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 details > summary { cursor: pointer; color: var(--muted); }
 

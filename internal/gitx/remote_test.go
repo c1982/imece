@@ -61,6 +61,28 @@ func TestCloneRemoteAndBringTheResultBack(t *testing.T) {
 	if err := CloneRemote(ctx, url, head, true, work, ""); err == nil {
 		t.Fatal("a clone over an existing directory")
 	}
+	if got := g(t, work, "rev-parse", BaseRef); got != first {
+		t.Fatalf("the clone's %s: %s, want %s", BaseRef, got, first)
+	}
+	// From the head of a branch, or of the default branch: the commit it
+	// started from is in BaseRef.
+	for _, from := range []string{BranchHead(""), BranchHead("trunk")} {
+		tipWork := filepath.Join(t.TempDir(), "repo")
+		if err := CloneRemote(ctx, url, from, true, tipWork, ""); err != nil {
+			t.Fatalf("clone from %s: %v", from, err)
+		}
+		if got := g(t, tipWork, "rev-parse", BaseRef); got != head || g(t, tipWork, "rev-parse", "HEAD") != head {
+			t.Fatalf("clone from %s: %s %s, want %s", from, BaseRef, got, head)
+		}
+	}
+	for _, bad := range []string{"refs/heads/a..b", "refs/tags/v1", "main", "-x"} {
+		if err := CloneRemote(ctx, url, bad, true, filepath.Join(t.TempDir(), "repo"), ""); err == nil || !strings.Contains(err.Error(), "bad commit") {
+			t.Fatalf("clone from %q: %v", bad, err)
+		}
+	}
+	if err := CloneRemote(ctx, url, BranchHead("nope"), true, filepath.Join(t.TempDir(), "repo"), ""); err == nil {
+		t.Fatal("a clone from a missing branch")
+	}
 	write(t, work, "w.txt", "worker\n")
 	if _, err := Commit(work, "work"); err != nil {
 		t.Fatal(err)

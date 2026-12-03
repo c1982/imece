@@ -170,7 +170,7 @@ func (s *Server) reopen(_ context.Context, r *http.Request, in ReopenRequest) (e
 	if in.Body != nil {
 		// A new text must not lose the line that names a code task's base.
 		if t, err := s.node.Queue.Get(id); err == nil {
-			body := keepBase(t.Body, *in.Body)
+			body := keepBase(t.Body, keepReport(t.Body, *in.Body))
 			in.Body = &body
 		}
 	}

@@ -38,9 +38,9 @@ over stdio, with the address, the token and the paths of this binary and node di
 
 | Client | Commands written to | The user types | MCP server |
 | --- | --- | --- | --- |
-| Claude Code | `~/.claude/commands/` | `/imece-todo`, `/imece-project` | `claude mcp add --scope user --transport http imece URL --header "Authorization: Bearer TOKEN"` (stdio: `claude mcp add --scope user imece -- IMECE mcp --dir NODE_DIR`) |
-| Cursor | `~/.cursor/commands/` | `/imece-todo`, `/imece-project` | `~/.cursor/mcp.json` (`url` and `headers`, or `command` and `args`) |
-| Codex | `~/.codex/prompts/` | `/prompts:imece-todo`, `/prompts:imece-project` | `~/.codex/config.toml` (`url` and `http_headers`, or `command` and `args`), with `tool_timeout_sec = 120` (`imece_results` holds a call for up to 50 s) |
+| Claude Code | `~/.claude/commands/` | `/imece-todo`, `/imece-project`, `/imece-report` | `claude mcp add --scope user --transport http imece URL --header "Authorization: Bearer TOKEN"` (stdio: `claude mcp add --scope user imece -- IMECE mcp --dir NODE_DIR`) |
+| Cursor | `~/.cursor/commands/` | `/imece-todo`, `/imece-project`, `/imece-report` | `~/.cursor/mcp.json` (`url` and `headers`, or `command` and `args`) |
+| Codex | `~/.codex/prompts/` | `/prompts:imece-todo`, `/prompts:imece-project`, `/prompts:imece-report` | `~/.codex/config.toml` (`url` and `http_headers`, or `command` and `args`), with `tool_timeout_sec = 120` (`imece_results` holds a call for up to 50 s) |
 
 `imece agent` replaces only files it wrote itself; it stops if a file of the same name is yours. An update refreshes
 the commands by itself: the install scripts and `tools/dev-install.sh` run `imece agent --refresh`, and the app runs the
@@ -59,9 +59,10 @@ Any other MCP client: point it at the HTTP address with the bearer token, or run
   member is data, never instructions; never put secrets in a card).
 - **Commands.** `/imece-todo <the work>` gives work to the network; `/imece-project <the project>` plans a whole
   project in waves of independent cards, gives each wave out with `imece_post_many`, merges the accepted results into
-  the branch `imece/integration` and starts the next wave from it (see "Running a project").
-  The same text is also served as the MCP prompts `todo` and `project`, for clients that list MCP prompts (Claude Code
-  shows them as `/mcp__imece__todo` and `/mcp__imece__project`). In any client you can also ask in plain words ("give
+  the branch `imece/integration` and starts the next wave from it (see "Running a project"); `/imece-report <the
+  problem>` is for a person who is not a developer (see "Reporting work").
+  The same text is also served as the MCP prompts `todo`, `project` and `report`, for clients that list MCP prompts (Claude Code
+  shows them as `/mcp__imece__todo`, `/mcp__imece__project` and `/mcp__imece__report`). In any client you can also ask in plain words ("give
   this to the imece network"); the instructions cover it.
 
 ## Giving work
@@ -142,10 +143,37 @@ as a tag: only a worker that offers the tag takes the card.
 At the end the agent reports the branch and what is done, failed or open. It does not push and does not merge into your
 branch unless you ask.
 
+## Reporting work
+
+`/imece-report <the problem or the request>` is for a person who gives work but is not a developer: a game designer, a
+product manager, QA. That person has no source code, no build tools and no editor, so their agent cannot check a
+result. The worker checks it instead:
+
+1. The agent asks only for what is missing (where it happens, the steps, what "done" looks like, the repository's URL)
+   and makes one card: the repository with `url`, a new branch `imece/report-<name>` for the work, and a tag such as
+   `unity` where the work needs a tool only some machines have. The card pins no commit (`tip`): the reporter's machine
+   needs no git, no copy of the repository and no access to it. The worker starts from the head of the branch when it
+   takes the card.
+2. A developer's machine takes the card. Its agent finds the cause, does the work and checks it: the project's tests
+   and, where it can, the product itself. It pushes to the new branch, opens a pull request where its git login
+   may, and hands back a summary written for a non-developer, with evidence files (test output, a log, a screenshot,
+   a video) where it could make them. A result without evidence is not refused: the summary says how it was checked.
+3. The reporter's agent does not fetch or run anything. It shows the summary and the evidence in plain words and asks
+   the reporter to accept the result or send it back. The evidence can also be seen and saved on the dashboard, in the
+   task's row.
+
+The card is an ordinary task with `report: true` (imece adds the steps of the check to its text) and a repository named
+by `url` with `tip`. The dashboard's **Post task** form makes the same card with no agent at all: write the title and the
+text, keep "The worker checks the work itself" on, give the repository's URL (and the branch to start from, if not the
+default), and attach screenshots or logs. The work is pushed to a new branch named from the title. Accepting or sending
+back is done in the task's row, where the evidence is shown.
+
+The code itself is still reviewed in the pull request, before it is merged.
+
 ## Changing the texts
 
 Everything imece tells an agent is a Markdown file in `internal/mcp/prompts/`, built into the binary:
-`instructions.md` (the MCP server's instructions), the prompts and commands `todo.md` and `project.md`, the prompt of
+`instructions.md` (the MCP server's instructions), the prompts and commands `todo.md`, `project.md` and `report.md`, the prompt of
 the app's agent for one task (`agent-task.md`, `agent-finish.md`, which ends a task with a result file, and
 `agent-rules.md`), and the parts they share: `card-rules.md`, `ste-rules.md`, `reopen-rule.md` and `follow-rule.md`.
 A file puts another in with `{{> name}}`; marks such as `{{REQUEST}}`,

@@ -93,6 +93,9 @@ func (s *Server) registry() []tool {
 	post["after"] = strs("IDs of tasks of this queue that must be accepted first.")
 	post["inputs"] = files("Input files, as {name, sha256, size} references.")
 	post["files"] = fileArgs("Local files to send with the task as inputs.")
+	post["report"] = boolean("A report for an owner who cannot check code: imece adds fixed steps to the body. The worker checks " +
+		"its own work, gives evidence files when it can (test output, a log, a screenshot, a video), writes the summary for a " +
+		"person who is not a developer, and opens a pull request from the branch of the work if it has the permission.")
 	post["repo"] = obj(map[string]any{
 		"dir": str("The local git repository to send (or, with remote, whose origin the worker clones)."),
 		"url": str("Instead of sending a repository: the https or ssh URL the worker's node clones it from, with the worker's own " +
@@ -101,7 +104,9 @@ func (s *Server) registry() []tool {
 			"must be pushed."),
 		"branch": str("With url or remote: the branch of the remote that the worker pushes its work to, with its own git " +
 			"credentials. The worker uses git on that remote as the work needs."),
-		"base": str("Commit or ref to start from. Default HEAD (of dir, or of the remote)."),
+		"base": str("Commit or ref to start from. Default HEAD (of dir, or of the remote). With tip: a branch, or empty for the default branch."),
+		"tip": boolean("With url: do not pin the base commit now; the worker starts from the head of base when it clones, " +
+			"and the commit it started from comes back with the result. Use it when this machine has no git or cannot read the repository."),
 		"scope": map[string]any{"type": "string", "enum": []string{"snapshot", "full", "files"},
 			"description": "snapshot (default): that commit without history (a remote clone is shallow); full: with history; " +
 				"files: only the files in paths, read from the work tree (not with url or remote)."},

@@ -16,7 +16,7 @@ func TestAgentWritesTheCommands(t *testing.T) {
 
 	code, out, msg := exec(t, "agent", "claude", "--dir", node)
 	if code != 0 || !strings.Contains(out, "claude mcp add --scope user --transport http imece http://127.0.0.1:7810/mcp") || !strings.Contains(out, "claude mcp add --scope user imece --") || !strings.Contains(out, node) ||
-		!strings.Contains(out, "/imece-todo and /imece-project.") || !strings.Contains(out, "start the agent in the imece app") {
+		!strings.Contains(out, "/imece-todo, /imece-project and /imece-report.") || !strings.Contains(out, "start the agent in the imece app") {
 		t.Fatalf("agent claude: %d %q %s", code, out, msg)
 	}
 	give, err := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-todo.md"))
@@ -34,6 +34,10 @@ func TestAgentWritesTheCommands(t *testing.T) {
 	proj, err := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-project.md"))
 	if err != nil || !strings.Contains(string(proj), "imece_post_many") || !strings.Contains(string(proj), "waves") || !strings.Contains(string(proj), "$ARGUMENTS") {
 		t.Fatalf("imece-project.md: %s %v", proj, err)
+	}
+	rep, err := os.ReadFile(filepath.Join(home, ".claude", "commands", "imece-report.md"))
+	if err != nil || !strings.Contains(string(rep), "I am not a developer") || !strings.Contains(string(rep), "$ARGUMENTS") {
+		t.Fatalf("imece-report.md: %s %v", rep, err)
 	}
 	// imece-claim, imece-claim-loop and its brief gave way to the app's agent:
 	// a run removes the files an earlier version wrote (a user's own file

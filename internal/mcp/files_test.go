@@ -206,3 +206,96 @@ func TestRemoteCodeTask(t *testing.T) {
 	}
 	owner.tool("imece_accept", map[string]any{"id": id})
 }
+
+// A tip task: the owner has no git and no access to the repository, so it
+// pins no base. The worker starts from the head of the branch when it clones,
+// and the result still sits on that commit.
+func TestRemoteTipTask(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	old := gitx.RemoteProtocols
+	gitx.RemoteProtocols = append([]string{"file"}, old...)
+	t.Cleanup(func() { gitx.RemoteProtocols = old })
+
+	ctx := context.Background()
+	nw := testnet.New(t)
+	owner := start(t, nw.Founder)
+	w := nw.Join("worker", nw.Founder)
+
+	server := filepath.Join(t.TempDir(), "server.git")
+	gitRun(t, t.TempDir(), "init", "-q", "--bare", server)
+	url := "file://" + filepath.ToSlash(server)
+	dev := filepath.Join(t.TempDir(), "dev")
+	gitRun(t, t.TempDir(), "-c", "protocol.file.allow=always", "clone", "-q", url, dev)
+	put(t, filepath.Join(dev, "a.txt"), "one\n")
+	gitRun(t, dev, "add", ".")
+	gitRun(t, dev, "commit", "-q", "-m", "first")
+	gitRun(t, dev, "-c", "protocol.file.allow=always", "push", "-q", "origin", "HEAD:refs/heads/develop")
+
+	// tip goes with url only, and base must name a branch.
+	if text, isErr := owner.toolRaw("imece_post", map[string]any{"title": "t", "repo": map[string]any{"dir": dev, "remote": true, "tip": true}}); !isErr || !strings.Contains(text, "url only") {
+		t.Fatalf("tip with dir: %q %v", text, isErr)
+	}
+	if text, isErr := owner.toolRaw("imece_post", map[string]any{"title": "t", "repo": map[string]any{"url": url, "tip": true, "base": "a..b"}}); !isErr || !strings.Contains(text, "branch") {
+		t.Fatalf("tip with a bad base: %q %v", text, isErr)
+	}
+
+	// The owner's node runs no git for a tip task.
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", "")
+	text := owner.tool("imece_post", map[string]any{"title": "edit a", "body": "Add a line to a.txt.", "report": true,
+		"repo": map[string]any{"url": url, "tip": true, "base": "develop", "branch": "imece/report-a"}})
+	t.Setenv("PATH", path)
+	id := idPattern.FindStringSubmatch(text)[1]
+
+	// A commit lands after the post: the worker starts from it.
+	put(t, filepath.Join(dev, "a.txt"), "one\nlater\n")
+	gitRun(t, dev, "commit", "-q", "-am", "later")
+	gitRun(t, dev, "-c", "protocol.file.allow=always", "push", "-q", "origin", "HEAD:refs/heads/develop")
+	tip := gitRun(t, dev, "rev-parse", "HEAD")
+
+	job := take(t, w, id)
+	if !strings.HasSuffix(job.Grant.Task.Body, "imece-remote: "+url+"\nimece-base: tip") || !strings.Contains(job.Grant.Task.Body, "imece-base-branch: develop") ||
+		!strings.Contains(job.Grant.Task.Body, localapi.ReportSteps) {
+		t.Fatalf("the task's lines:\n%s", job.Grant.Task.Body)
+	}
+	ownerKey := nw.Founder.Key()
+	in, err := w.Client.Inputs(ctx, ownerKey, id)
+	if err != nil || in.Base != tip || in.BaseBranch != "develop" || in.Branch != "imece/report-a" {
+		t.Fatalf("inputs: %+v %v (tip %s)", in, err, tip)
+	}
+	if again, err := w.Client.Inputs(ctx, ownerKey, id); err != nil || again.Base != tip {
+		t.Fatalf("inputs twice: %+v %v", again, err)
+	}
+	put(t, filepath.Join(in.RepoDir, "a.txt"), "one\nlater\ntwo\n")
+	if _, err := w.Client.Commit(ctx, ownerKey, id, "second"); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, in.RepoDir, "push", "-q")
+	if got := gitRun(t, server, "rev-parse", "imece/report-a"); got != gitRun(t, in.RepoDir, "rev-parse", "HEAD") {
+		t.Fatalf("the new branch is not on the server: %s", got)
+	}
+	// No base in the request: the clone knows it.
+	if _, err := w.Client.SubmitWith(ctx, ownerKey, id, localapi.SubmitRequest{Result: node.Result{Summary: "done"}, Repo: &localapi.WorkRepo{Dir: in.RepoDir}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// An owner with git can still fetch it: the bundle names its base.
+	fresh := t.TempDir()
+	gitRun(t, fresh, "init", "-q")
+	if got := owner.tool("imece_fetch", map[string]any{"id": id, "repo": fresh}); !strings.Contains(got, "refs/heads/imece/"+id) {
+		t.Fatalf("fetch: %s", got)
+	}
+	if parent := gitRun(t, fresh, "rev-parse", "imece/"+id+"~1"); parent != tip {
+		t.Fatalf("the result does not sit on the tip: %s", parent)
+	}
+	// A reopen with a new text keeps the tip lines.
+	owner.tool("imece_reject", map[string]any{"id": id, "reason": "Add a test."})
+	owner.tool("imece_cancel", map[string]any{"id": id})
+	owner.tool("imece_reopen", map[string]any{"id": id, "body": "Add a line to a.txt. Add a test."})
+	got, err := nw.Founder.Client.Task(ctx, id)
+	if err != nil || !strings.HasSuffix(got.Body, "imece-remote: "+url+"\nimece-base: tip") || !strings.Contains(got.Body, "imece-branch: imece/report-a") {
+		t.Fatalf("the reopened text: %q %v", got.Body, err)
+	}
+}

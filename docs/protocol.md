@@ -205,6 +205,11 @@ A file is addressed by the lower-case hex SHA-256 of its content, `<sha>` below.
   git branch name); a line that does not pass is ignored. The worker's clone has the remote as `origin`, and with
   `imece-branch` that branch is the upstream of its work branch, so `git pull` and `git push` reach it. The push is
   the worker's own, with its own credentials; the `result.bundle` still carries the result.
+  A remote code task may also end with `imece-base: tip` instead of a commit: the owner pinned no base (it may have no
+  git and no access to the repository). The worker's node then starts from the head of the `imece-base-branch` branch,
+  or of the remote's default branch when there is no such line, at the time it clones. The `result.bundle` needs that
+  commit and names it as its one prerequisite, so the owner learns the base from the result. An older worker reads no
+  base line in such a task and sees no repository.
 
 ## Schemas and test vectors
 
