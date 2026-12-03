@@ -96,18 +96,35 @@ func findCommand(what, name, given string, env []string, usual []string) (string
 
 // usualCommands are the places where installers put the command name in the
 // user's home: ~/.local/bin (Claude Code's own installer, on every system),
-// and on Windows the folder of npm's global commands.
+// and on Windows the links of WinGet's packages and the folder of npm's
+// global commands.
 func usualCommands(name string) []string {
 	var out []string
 	if home, err := os.UserHomeDir(); err == nil {
 		out = append(out, filepath.Join(home, ".local", "bin", name))
 	}
 	if runtime.GOOS == "windows" {
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			out = append(out, filepath.Join(local, "Microsoft", "WinGet", "Links", name))
+		}
 		if appData := os.Getenv("APPDATA"); appData != "" {
 			out = append(out, filepath.Join(appData, "npm", name))
 		}
 	}
 	return out
+}
+
+// wingetPackage gives the command file (with its extension) in the folder of
+// the WinGet package id, as WinGet installs it for the user
+// (%LOCALAPPDATA%\Microsoft\WinGet\Packages\<id>_<source>\<file>); nil
+// when it is not there or not on Windows.
+func wingetPackage(id, file string) []string {
+	local := os.Getenv("LOCALAPPDATA")
+	if runtime.GOOS != "windows" || local == "" {
+		return nil
+	}
+	found, _ := filepath.Glob(filepath.Join(local, "Microsoft", "WinGet", "Packages", id+"_*", file))
+	return found
 }
 
 // lookIn finds name in the folders of path.

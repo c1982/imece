@@ -13,9 +13,9 @@ import (
 // system's Path and the user's Path from the registry, then the folders of
 // this process's PATH that are not in them. A process keeps the PATH it
 // started with, and the app starts at logon (a scheduled task): an
-// installer that adds its folder later (Claude Code: %USERPROFILE%\.local\bin,
-// npm: %APPDATA%\npm) changes the registry only. "" when the registry
-// cannot be read.
+// installer that adds its folder later (Claude Code's own: %USERPROFILE%\.local\bin;
+// WinGet: %LOCALAPPDATA%\Microsoft\WinGet\Links; npm: %APPDATA%\npm)
+// changes the registry only. "" when the registry cannot be read.
 func userPath() string {
 	keys := []struct {
 		root registry.Key
