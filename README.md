@@ -34,7 +34,7 @@ flowchart LR
 ## Why imece
 
 - **Use the agents you have.** imece has no model of its own. It gives your agent MCP tools and commands to give
-  work, and on a machine that takes work the imece app runs your coding agent (Claude Code) for each card.
+  work, and on a machine that takes work the imece app runs your coding agent (Claude Code, Cursor or Codex) for each card.
 - **No server in the middle.** Nodes find each other through the public IPFS network, punch through NAT and then
   talk directly. Task data never crosses a relay.
 - **Work that comes back checked.** Each result is signed. The owner reviews it and accepts it or rejects it with a

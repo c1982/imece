@@ -29,7 +29,7 @@ links to the node's dashboard.
   beside the node. A node never takes the tasks it gives out, so a machine that gives work and also does some needs
   one. "Join" on a machine that already has a node adds it ("Add a worker").
 - **The agent** does the tasks that the worker takes (or the node, on a machine with no worker): for each task it runs
-  a coding agent (Claude Code, for now) with the task in its prompt, and hands the result back. The Node page chooses
+  a coding agent (Claude Code, Cursor or Codex) with the task in its prompt, and hands the result back. The Node page chooses
   the coding agent, the tags this machine offers and the agent's command, and starts and stops it; the settings are
   kept in `agent.json` in the node folder. See [agents.md](agents.md#the-apps-agent).
 - **The agent log** is a page of its own, `/agent`: the agent's state and everything it does, live, with filters for
