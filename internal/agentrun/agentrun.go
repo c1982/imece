@@ -312,7 +312,17 @@ func (r *Runner) work(ctx context.Context, o Options, api *localapi.Client, ag A
 	var in localapi.InputsResponse
 	var err error
 	for try := 1; ; try++ {
-		if in, err = api.Inputs(ctx, job.Owner, id); err == nil || ctx.Err() != nil || try == 3 {
+		if in, err = api.Inputs(ctx, job.Owner, id); err == nil || ctx.Err() != nil {
+			break
+		}
+		if status, serr := jobStatus(ctx, api, job); serr == nil && status != node.JobRunning {
+			// The task went to another worker, or was cancelled: for
+			// example, its lease ran out while this node was down.
+			r.set(func(s *Status) { s.Done++ })
+			r.addf(id, "result", "Task %s is no longer this node's: %s.", id, describe(status))
+			return nil
+		}
+		if try == 3 {
 			break
 		}
 		r.add(id, "error", "Cannot get the task's files: "+err.Error()+" (trying again)")
