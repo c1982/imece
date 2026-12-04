@@ -18,6 +18,8 @@ import (
 // the text after a command reaches the command's file.
 type agentClient struct {
 	dir     string // under the home directory
+	skill   bool   // a command is a skill: dir/<name>/SKILL.md, not dir/<name>.md
+	legacy  string // a directory under home where earlier versions wrote the commands; "" if none
 	arg     string // placeholder for the text after the command; "" if the client appends it
 	front   bool   // the file starts with a description block
 	call    string // how the user runs a command, with %s for its name
@@ -25,7 +27,9 @@ type agentClient struct {
 }
 
 var agentClients = map[string]agentClient{
-	"claude": {dir: ".claude/commands", arg: "$ARGUMENTS", front: true, call: "/%s",
+	// Claude Code keeps the commands as skills: the desktop app's "/" menu
+	// shows ~/.claude/skills and not ~/.claude/commands.
+	"claude": {dir: ".claude/skills", skill: true, legacy: ".claude/commands", arg: "$ARGUMENTS", front: true, call: "/%s",
 		connect: "Add the MCP server (once), to the running imece app:\n  claude mcp add --scope user --transport http imece %[3]s --header \"Authorization: Bearer %[4]s\"\nOr, with no app, as a program of the agent:\n  claude mcp add --scope user imece -- %[1]q mcp --dir %[2]q\n"},
 	"cursor": {dir: ".cursor/commands", call: "/%s",
 		connect: "Add the MCP server (once) to ~/.cursor/mcp.json, for the running imece app:\n  { \"mcpServers\": { \"imece\": { \"url\": \"%[3]s\", \"headers\": { \"Authorization\": \"Bearer %[4]s\" } } } }\nOr, with no app, as a program of the agent:\n  { \"mcpServers\": { \"imece\": { \"command\": %[1]q, \"args\": [\"mcp\", \"--dir\", %[2]q] } } }\n"},
@@ -70,14 +74,35 @@ func removeOwn(path string) bool {
 // are replaced.
 const agentMark = mcp.AgentMark
 
+// path is the file of the command name for this client.
+func (ac agentClient) path(home, name string) string {
+	if ac.skill {
+		return filepath.Join(home, filepath.FromSlash(ac.dir), name, "SKILL.md")
+	}
+	return filepath.Join(home, filepath.FromSlash(ac.dir), name+".md")
+}
+
+// legacyPath is the file where an earlier version wrote the command name for
+// this client; "" if it wrote them where they are now.
+func (ac agentClient) legacyPath(home, name string) string {
+	if ac.legacy == "" {
+		return ""
+	}
+	return filepath.Join(home, filepath.FromSlash(ac.legacy), name+".md")
+}
+
 // agentFiles are the files imece agent writes for each client, each with the
 // command that writes it again; the MCP server says when one is out of date.
+// A file in a client's legacy place is out of date too, until a run moves it.
 func agentFiles(home, bin, dir string) map[string]string {
 	files := map[string]string{}
 	for name, ac := range agentClients {
 		fix := fmt.Sprintf("%q agent %s --dir %q", bin, name, dir)
 		for _, cmd := range agentCommands {
-			files[filepath.Join(home, filepath.FromSlash(ac.dir), cmd.name+".md")] = fix
+			files[ac.path(home, cmd.name)] = fix
+			if old := ac.legacyPath(home, cmd.name); old != "" {
+				files[old] = fix
+			}
 		}
 	}
 	return files
@@ -150,25 +175,35 @@ func cmdAgent(_ context.Context, e env, args []string) error {
 // writeAgentCommands writes the commands of one client and removes the
 // retired ones that imece wrote.
 func writeAgentCommands(e env, ac agentClient, home string, texts mcp.Texts) error {
-	target := filepath.Join(home, filepath.FromSlash(ac.dir))
-	if err := os.MkdirAll(target, 0o755); err != nil {
-		return err
-	}
 	for _, cmd := range agentCommands {
 		text, _ := texts.CommandText(cmd.prompt, ac.arg)
 		var b bytes.Buffer
 		if ac.front {
-			fmt.Fprintf(&b, "---\ndescription: %q\nargument-hint: %q\n---\n", cmd.desc, cmd.hint)
+			b.WriteString("---\n")
+			if ac.skill {
+				fmt.Fprintf(&b, "name: %s\n", cmd.name)
+			}
+			fmt.Fprintf(&b, "description: %q\nargument-hint: %q\n---\n", cmd.desc, cmd.hint)
 		}
 		b.WriteString(texts.AgentMarkLine() + "\n\n" + text + "\n")
-		path := filepath.Join(target, cmd.name+".md")
+		path := ac.path(home, cmd.name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
 		if err := writeOwn(path, b.Bytes()); err != nil {
 			return err
 		}
 		fmt.Fprintf(e.stdout, "wrote %s\n", path)
+		if old := ac.legacyPath(home, cmd.name); old != "" && removeOwn(old) {
+			fmt.Fprintf(e.stdout, "removed %s (moved to %s)\n", old, path)
+		}
+	}
+	old := ac.dir
+	if ac.legacy != "" {
+		old = ac.legacy
 	}
 	for _, name := range retiredCommands {
-		if path := filepath.Join(target, name+".md"); removeOwn(path) {
+		if path := filepath.Join(home, filepath.FromSlash(old), name+".md"); removeOwn(path) {
 			fmt.Fprintf(e.stdout, "removed %s (retired)\n", path)
 		}
 	}
@@ -189,8 +224,13 @@ func refreshAgents(e env, home string) error {
 		ac := agentClients[name]
 		ours := false
 		for _, cmd := range agentCommands {
-			old, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(ac.dir), cmd.name+".md"))
-			ours = ours || (err == nil && bytes.Contains(old, []byte(agentMark)))
+			for _, path := range []string{ac.path(home, cmd.name), ac.legacyPath(home, cmd.name)} {
+				if path == "" {
+					continue
+				}
+				old, err := os.ReadFile(path)
+				ours = ours || (err == nil && bytes.Contains(old, []byte(agentMark)))
+			}
 		}
 		if !ours {
 			continue
