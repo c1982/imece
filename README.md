@@ -122,6 +122,37 @@ members and events. A bar under the dashboard's header shows the agent: the card
 step, or why it stopped. The **Agent log** page shows everything the agent does, live. `imece app --attach` opens the
 page again.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
+  <img alt="The imece dashboard with a result to review, and the agent log of a running task" src="docs/images/hero-light.png">
+</picture>
+
+<details>
+<summary>More screenshots</summary>
+
+**Work I give:** a result waiting for review, with the task text, the worker's summary and its files.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="The Work I give tab with a submitted result open" src="docs/images/dashboard-light.png">
+</picture>
+
+**Agent log:** what the app's agent does, line by line, live.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/agent-log-dark.png">
+  <img alt="The agent log of a running task" src="docs/images/agent-log-light.png">
+</picture>
+
+**Peers:** who is connected, how, and the work each one did.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/peers-dark.png">
+  <img alt="The Peers tab" src="docs/images/peers-light.png">
+</picture>
+
+</details>
+
 ## Trust and safety
 
 - **The secret is the door.** Anyone who has the secret is a member and can give work to your node. To remove a member,
