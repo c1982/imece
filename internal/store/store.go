@@ -12,8 +12,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-
-	_ "github.com/stoolap/stoolap-go" // the cgo-free driver
 )
 
 const schema = `
@@ -146,6 +144,12 @@ func slashPathDSN(p string) (string, error) {
 
 // Open opens (and creates) the database at path.
 func Open(path string) (*sql.DB, error) {
+	return OpenLog(path, nil)
+}
+
+// OpenLog is Open with a log. A failure of the database's WAL goes to it;
+// after one, the database opens again by itself (see reopener).
+func OpenLog(path string, logf func(format string, args ...any)) (*sql.DB, error) {
 	if err := useLibrary(); err != nil {
 		return nil, err
 	}
@@ -153,10 +157,11 @@ func Open(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("stoolap", name)
+	r, err := newReopener(name, logf, openStoolap)
 	if err != nil {
 		return nil, err
 	}
+	db := sql.OpenDB(r)
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()

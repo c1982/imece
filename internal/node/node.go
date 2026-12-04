@@ -346,7 +346,7 @@ func Open(dir string, opts Options) (n *Node, err error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := store.Open(filepath.Join(dir, dbFile))
+	db, err := store.OpenLog(filepath.Join(dir, dbFile), opts.Log)
 	if err != nil {
 		return nil, err
 	}
