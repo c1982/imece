@@ -37,7 +37,7 @@ links to the node's dashboard.
   it. The dashboard also shows the agent in a bar under its header: the task it works on, for how long, its last log
   line, or why it stopped, with start or stop. Like the dashboard, the page shows text from other nodes and from the
   agent as text only.
-- As a service (`imece app --no-open --start`) it starts the node at once when the machine has one. `imece app --attach` opens the page of the launcher that runs, waiting up to 20 seconds for it, and never starts one. `install/` uses both.
+- As a service (`imece app --no-open --start`) it starts the node at once when the machine has one. `imece app --attach` opens the page of the launcher that runs. It never starts a launcher in its own process. When none answers in 3 seconds, it starts the imece service of the machine (the LaunchAgent `com.imece.app` or `sh.brew.imece`/`homebrew.mxcl.imece`, the systemd user unit, or the scheduled task `imece`) and waits up to 20 seconds for its page. With no service it stops at once and says to run `imece app`. `install/` uses both.
 - Same code on macOS, Windows and Linux: no cgo, no window toolkit. It uses `--dir` / `$IMECE_DIR` like the other commands.
 
 Endpoints, all under `/launcher/v1` with `Authorization: Bearer <token>`:
