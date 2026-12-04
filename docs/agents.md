@@ -38,7 +38,7 @@ over stdio, with the address, the token and the paths of this binary and node di
 
 | Client | Commands written to | The user types | MCP server |
 | --- | --- | --- | --- |
-| Claude Code | `~/.claude/commands/` | `/imece-todo`, `/imece-project`, `/imece-report` | `claude mcp add --scope user --transport http imece URL --header "Authorization: Bearer TOKEN"` (stdio: `claude mcp add --scope user imece -- IMECE mcp --dir NODE_DIR`) |
+| Claude Code | `~/.claude/skills/` (as skills; the desktop app's `/` menu shows skills, not `~/.claude/commands/`) | `/imece-todo`, `/imece-project`, `/imece-report` | `claude mcp add --scope user --transport http imece URL --header "Authorization: Bearer TOKEN"` (stdio: `claude mcp add --scope user imece -- IMECE mcp --dir NODE_DIR`) |
 | Cursor | `~/.cursor/commands/` | `/imece-todo`, `/imece-project`, `/imece-report` | `~/.cursor/mcp.json` (`url` and `headers`, or `command` and `args`) |
 | Codex | `~/.codex/prompts/` | `/prompts:imece-todo`, `/prompts:imece-project`, `/prompts:imece-report` | `~/.codex/config.toml` (`url` and `http_headers`, or `command` and `args`), with `tool_timeout_sec = 120` (`imece_results` holds a call for up to 50 s) |
 
@@ -48,6 +48,7 @@ same at its start (so `brew upgrade`, which restarts the service, does too). `--
 for the clients that have them from imece. Each file it writes carries the version of its texts; when an installed file is
 older, the MCP server says so in its instructions, with the command that writes it again. It also removes the commands
 that earlier versions wrote and imece no longer has (`/imece-claim`, `/imece-claim-loop`).
+For Claude Code it moves the commands that earlier versions wrote to `~/.claude/commands/` into `~/.claude/skills/`.
 Any other MCP client: point it at the HTTP address with the bearer token, or run `IMECE mcp --dir NODE_DIR` as a stdio server.
 
 ## What the agent gets
