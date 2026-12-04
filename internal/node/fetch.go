@@ -76,6 +76,16 @@ func (n *Node) FetchInputs(ctx context.Context, owner identity.PublicKey, taskID
 	}
 	for _, in := range inputs {
 		if err := n.fetchOne(ctx, owner, dir, in); err != nil {
+			var remote *RemoteError
+			if errors.As(err, &remote) && remote.Status == http.StatusNotFound {
+				// The owner gives an input only to the worker that holds its
+				// task, so a 404 can mean that this attempt no longer counts:
+				// for example, its lease ran out while this node was down. A
+				// heartbeat asks the owner, and marks the job lost if so.
+				if _, herr := n.Heartbeat(ctx, owner, taskID, ""); errors.Is(herr, ErrLost) {
+					return "", herr
+				}
+			}
 			return "", fmt.Errorf("node: input %q: %w", in.Name, err)
 		}
 	}

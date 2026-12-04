@@ -264,3 +264,20 @@ func TestExportOutputsRefusesALinkThatLeadsOut(t *testing.T) {
 		t.Fatalf("wrote through the link: %v", entries)
 	}
 }
+
+// A worker that lost its task while it was down (its lease ran out, or the
+// owner cancelled it) gets a 404 for the inputs. FetchInputs asks the owner,
+// and the job is lost, not an input error that the agent tries again.
+func TestFetchingTheInputsOfALostTaskMarksTheJobLost(t *testing.T) {
+	f := blobSetup(t)
+	if err := f.owner.Queue.Cancel("t1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.worker.FetchInputs(context.Background(), f.owner.Key(), "t1"); !errors.Is(err, ErrLost) {
+		t.Fatalf("FetchInputs: %v, want ErrLost", err)
+	}
+	jobs, err := f.worker.Jobs()
+	if err != nil || len(jobs) != 1 || jobs[0].Status != JobLost {
+		t.Fatalf("jobs: %+v %v", jobs, err)
+	}
+}
