@@ -130,9 +130,13 @@ type Node struct {
 	// Pushes of results to workers run while the peer API is served; Serve
 	// waits for them before it returns.
 	pushMu  sync.Mutex
-	workMu  sync.Mutex // a job taken and the sweep of work folders: one at a time
 	pushCtx context.Context
 	pushes  sync.WaitGroup
+
+	// A job taken, the sweep of the work folders and the carry of ignored
+	// files between clones: one at a time.
+	workMu   sync.Mutex
+	trashSeq int // makes trash names unique
 
 	mu       sync.Mutex
 	clients  map[identity.PublicKey]*http.Client

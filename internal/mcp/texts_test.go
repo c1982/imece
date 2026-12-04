@@ -92,7 +92,8 @@ func TestTheAgentPromptEndsWithAFile(t *testing.T) {
 	// The built-in finish: a pull request when the task asks for one, and
 	// evidence of the check as output files, never committed.
 	builtin := Texts{}.AgentPrompt(job, in, nil, "/node", "")
-	for _, must := range []string{"open a pull request from that branch", "do not release or block the task", "evidence of your check", "outside the clone", "Do not commit them"} {
+	for _, must := range []string{"open a pull request from that branch", "do not release or block the task", "evidence of your check", "outside the clone", "Do not commit them",
+		"git clean -fdX", "Do not change .gitignore"} {
 		if !strings.Contains(builtin, must) {
 			t.Errorf("the agent's prompt does not say %q", must)
 		}

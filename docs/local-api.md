@@ -100,9 +100,15 @@ The conventions for code tasks (`repo.bundle`, `result.bundle`, the `imece-base:
   https and ssh transports, hooks and submodules off in its own configuration; with a branch, that branch is the
   upstream of the work branch (`git pull`, `git push`; `pull.rebase` false). The answer names `remote`, `branch` and
   `base_branch`. The clone runs on its own for up to 30 minutes; a
-  request that waited 40 seconds for it gets `409` ("still being cloned") and asks again. The node removes the work
-  directory when no attempt can use it again: when the job is accepted, stale, lost or failed, 7 days after it was
-  rejected, released or blocked (if it was not taken again), and when no job names it. It looks every 10 minutes.
+  request that waited 40 seconds for it gets `409` ("still being cloned") and asks again. A new clone gets the files
+  that git ignores (build output, caches, downloaded packages) from the last clone of the same URL for the same owner,
+  so the build tools need not make them again: from the clone of a job that ended, else from the newest folder of a
+  job that does not run. The files move (they are not copied), only the paths that git ignores in both clones move, and
+  none replaces a file of the new clone, so they never go into a commit. A task that needs a clean tree says so, and
+  the agent runs `git clean -fdX`. The node removes the work directory when no attempt can use it again: when the job
+  is accepted, stale, lost or failed, 7 days after it was rejected, released or blocked (if it was not taken again),
+  and when no job names it. It looks every 10 minutes. Before it removes a clone with ignored files, it keeps that
+  clone for the next one (one per owner and URL, for up to 30 days).
 - `POST /jobs/{owner}/{task}/submit` also takes `files: [{path, name?}]` (uploaded as outputs) and
   `repo: {dir, base?}`: the commits of `dir` since `base` (default: the base named in the task) are bundled, uploaded as
   `result.bundle` and listed among the outputs, then the result is submitted.

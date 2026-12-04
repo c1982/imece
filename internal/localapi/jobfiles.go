@@ -57,7 +57,10 @@ func (s *Server) inputs(ctx context.Context, r *http.Request, _ empty) (InputsRe
 			return resp, nil
 		}
 		repo := filepath.Join(resp.WorkDir, "repo")
-		if err := s.cloneRemote(ctx, rt, j.Grant.Task.Scope != proto.ScopeFull, repo); err != nil {
+		// A new clone takes the build output and caches of the last one.
+		// The node logs a failure as an event: the clone is good without them.
+		carry := func() { _, _ = s.node.CarryIgnored(owner, task, repo, rt.URL) }
+		if err := s.cloneRemote(ctx, rt, j.Grant.Task.Scope != proto.ScopeFull, repo, carry); err != nil {
 			return resp, err
 		}
 		if rt.Tip {
@@ -130,10 +133,11 @@ type cloneJob struct {
 	err  error
 }
 
-// cloneRemote clones the remote of rt at its base commit into dest once. The clone runs on its own
+// cloneRemote clones the remote of rt at its base commit into dest once and
+// then calls after (when not nil). The clone runs on its own
 // (a client that gives up on a request does not stop it), and a failed one is
 // tried again on the next request.
-func (s *Server) cloneRemote(ctx context.Context, rt remoteTask, shallow bool, dest string) error {
+func (s *Server) cloneRemote(ctx context.Context, rt remoteTask, shallow bool, dest string, after func()) error {
 	if _, err := os.Stat(dest); err == nil {
 		return nil
 	}
@@ -162,6 +166,9 @@ func (s *Server) cloneRemote(ctx context.Context, rt remoteTask, shallow bool, d
 					from = gitx.BranchHead(rt.BaseBranch)
 				}
 				err = gitx.CloneRemote(cctx, rt.URL, from, shallow, dest, rt.Branch)
+			}
+			if err == nil && after != nil {
+				after()
 			}
 			s.clonesMu.Lock()
 			job.err = err
