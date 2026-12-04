@@ -14,7 +14,7 @@ import (
 )
 
 // version is reported to MCP clients.
-const version = "1.5.0"
+const version = "1.6.0"
 
 // env is what a command runs against, so tests can run commands in process.
 type env struct {
