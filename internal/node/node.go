@@ -130,6 +130,7 @@ type Node struct {
 	// Pushes of results to workers run while the peer API is served; Serve
 	// waits for them before it returns.
 	pushMu  sync.Mutex
+	workMu  sync.Mutex // a job taken and the sweep of work folders: one at a time
 	pushCtx context.Context
 	pushes  sync.WaitGroup
 
@@ -444,8 +445,8 @@ func (n *Node) Serve(ctx context.Context) error {
 	return err
 }
 
-// background delivers results, finds and reconnects members, and swaps
-// member lists with them.
+// background delivers results, finds and reconnects members, swaps
+// member lists with them and removes the work folders no job uses.
 func (n *Node) background(ctx context.Context) {
 	if !n.local {
 		n.net.Discover(ctx, n.secret, func(ai peer.AddrInfo, where string) {
@@ -459,10 +460,13 @@ func (n *Node) background(ctx context.Context) {
 		}, n.log)
 	}
 	n.reconnect(ctx)
+	n.sweepWork()
 	flush := time.NewTicker(5 * time.Second)
 	sync := time.NewTicker(time.Minute)
+	sweep := time.NewTicker(workSweepEvery)
 	defer flush.Stop()
 	defer sync.Stop()
+	defer sweep.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -472,6 +476,8 @@ func (n *Node) background(ctx context.Context) {
 		case <-sync.C:
 			n.reconnect(ctx)
 			n.SyncPeers(ctx)
+		case <-sweep.C:
+			n.sweepWork()
 		}
 	}
 }
