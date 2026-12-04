@@ -98,11 +98,16 @@ func (r *Runner) runAgent(ctx context.Context, o Options, api *localapi.Client, 
 		}
 		tick := time.NewTicker(every)
 		defer tick.Stop()
-		for {
-			select {
-			case <-actx.Done():
-				return
-			case <-tick.C:
+		// The first heartbeat goes at the start of the run: a run shorter
+		// than one tick must renew the lease too, or a task whose runs keep
+		// failing fast loses its lease while the agent works on it.
+		for first := true; ; first = false {
+			if !first {
+				select {
+				case <-actx.Done():
+					return
+				case <-tick.C:
+				}
 			}
 			calls := r.Status().ToolCalls
 			_, err := api.Heartbeat(actx, job.Owner, id, fmt.Sprintf("the agent works (%d tool calls)", calls))

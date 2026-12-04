@@ -473,3 +473,21 @@ func TestInside(t *testing.T) {
 		}
 	}
 }
+
+// A run shorter than the heartbeat period renews the lease too: a task whose
+// runs keep failing fast must not lose its lease while the agent works on it.
+func TestARunShorterThanAHeartbeatRenewsTheLease(t *testing.T) {
+	nw := testnet.New(t)
+	f := &fixture{owner: nw.Founder, worker: nw.Join("worker", nw.Founder), r: New()}
+	claude := fakeClaude(t, `echo '{"action":"submit","summary":"done"}' > "$W/imece-result.json"`)
+	if err := f.r.Start(Options{Dir: f.worker.Dir, Command: claude, PollSeconds: 1,
+		HeartbeatEvery: time.Hour, Env: []string{"PATH=/usr/bin:/bin"}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.r.Stop(20 * time.Second) })
+	id := f.post(t, "a short task")
+	task := f.task(t, id, queue.Submitted)
+	if !strings.Contains(task.Note, "the agent works") {
+		t.Fatalf("no heartbeat reached the owner: note %q", task.Note)
+	}
+}
