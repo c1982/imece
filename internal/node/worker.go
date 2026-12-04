@@ -164,6 +164,8 @@ func (n *Node) take(owner identity.PublicKey, env identity.Envelope) (*Job, erro
 		return nil, err
 	}
 	now := n.now().Unix()
+	n.workMu.Lock() // the sweep of work folders does not remove this job's
+	defer n.workMu.Unlock()
 	if _, err := n.db.Exec(`INSERT INTO jobs (owner, task_id, attempt, grant_env, status, updated_at) VALUES (?,?,?,?,?,?)
 		ON CONFLICT(owner, task_id) DO UPDATE SET attempt=excluded.attempt, grant_env=excluded.grant_env,
 		status=excluded.status, updated_at=excluded.updated_at, submission='', feedback='', tries=0, next_try=0`,
